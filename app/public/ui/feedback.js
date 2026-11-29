@@ -1,3 +1,4 @@
+import { tableSort } from './sorting.js';
 import { api, post } from './api.js';
 import { feedbackTable } from './presenter.js';
 export function feedback(component, navigation) {
@@ -9,16 +10,14 @@ export function feedback(component, navigation) {
   const values = (form) => view.readForm(form);
   const msg = (text, error = false) => component.emit('status', { text, error });
   let feedback = [];
+  const sort = tableSort(component, $('feedbackList'), render, 'created_at', 'desc');
   async function loadFeedback() {
     feedback = await api('/api/feedback');
     render();
   }
   function visibleFeedback() {
     const status = $('feedbackFilter').value;
-    const direction = $('feedbackSort').value === 'oldest' ? 1 : -1;
-    return feedback
-      .filter((row) => status === 'all' || Boolean(row.done) === (status === 'done'))
-      .sort((a, b) => direction * (a.created_at.localeCompare(b.created_at) || a.id - b.id));
+    return sort.rows(feedback.filter((row) => status === 'all' || Boolean(row.done) === (status === 'done')));
   }
   function render() {
     const rows = visibleFeedback();
@@ -27,6 +26,7 @@ export function feedback(component, navigation) {
       exportFeedback: { disabled: !rows.length },
       copyFeedback: { disabled: !rows.length },
     });
+    sort.mark();
     view.all('[data-feedback]').forEach((b) =>
       component.on(b, 'change', 'toggleFeedback', async () => {
         try {
@@ -53,7 +53,6 @@ export function feedback(component, navigation) {
     }
   });
   component.on($('feedbackFilter'), 'change', 'filterFeedback', render);
-  component.on($('feedbackSort'), 'change', 'sortFeedback', render);
   const exportText = () =>
     visibleFeedback()
       .map((x) => `[${x.category}] ${x.page} / ${x.version} / ${x.created_at}\n${x.content}`)

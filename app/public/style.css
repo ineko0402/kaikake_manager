@@ -348,3 +348,17 @@ summary {
     white-space: nowrap;
   }
 }
+
+.column-sort {
+  min-height: 0;
+  padding: var(--space-1);
+  border: 0;
+  background: transparent;
+  font-weight: inherit;
+  white-space: nowrap;
+}
+
+.column-sort:hover,
+th[aria-sort] .column-sort {
+  color: var(--color-primary);
+}

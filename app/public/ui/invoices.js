@@ -1,3 +1,4 @@
+import { compareRows, markSort, tableSort } from './sorting.js';
 import { supplierPicker } from './supplierpicker.js';
 import { inPeriod, updatePeriodControls } from './filters.js';
 import { Selection } from './selection.js';
@@ -100,16 +101,19 @@ export function invoices(component, model, today, filterStates) {
       msg(e.message, true);
     }
   });
-  function renderArrivalChoices(invoice) {
+  function renderArrivalChoices(invoice, checked = new Set()) {
     const rows = model.purchases.filter((row) => row.supplier_id === invoice.supplier_id && !row.invoice_id);
     const html = table(
       ['選択', '発注番号', '枝番', '仕入日', '仕入額'],
-      rows.map(
-        (row) => `<tr><td><input type="checkbox" name="purchase_ids" value="${row.id}"
+      arrivalSort.rows(rows).map(
+        (
+          row,
+        ) => `<tr><td><input type="checkbox" name="purchase_ids" value="${row.id}" ${checked.has(String(row.id)) ? 'checked' : ''}
         aria-label="${esc(row.order_number)} 枝番${row.branch_number}"></td>
         <td>${esc(row.order_number)}</td><td>${row.branch_number}</td>
         <td>${esc(row.purchase_date)}</td><td>${money(row.amount_jpy, 'JPY')}</td></tr>`,
       ),
+      [null, 'order_number', 'branch_number', 'purchase_date', 'amount_jpy'],
     );
     view.render({
       invoiceArrivalChoices: rows.length
@@ -117,10 +121,18 @@ export function invoices(component, model, today, filterStates) {
         : { text: 'この仕入先に未紐付けの仕入明細はありません。' },
       linkArrival: { disabled: !rows.length },
     });
+    arrivalSort.mark();
   }
 
   let arrivalId;
   const arrivalDialog = $('invoiceArrivalDialog');
+  const arrivalSort = tableSort(component, $('invoiceArrivalChoices'), () => {
+    const invoice = model.invoices.find((row) => row.id === arrivalId);
+    const checked = new Set(
+      Array.from($('invoiceArrivalForm').querySelectorAll('input:checked'), (input) => input.value),
+    );
+    if (invoice) renderArrivalChoices(invoice, checked);
+  });
   function openArrival(id) {
     const invoice = model.invoices.find((row) => row.id === id);
     if (!invoice) return;
@@ -239,6 +251,7 @@ export function invoices(component, model, today, filterStates) {
       $('onlyChosen').checked = false;
       st.period.value = 'month';
       st.sort.value = 'asc';
+      st.sortKey = 'purchase_date';
       st.search.value = '';
       st.month.value =
         candidates
@@ -257,8 +270,8 @@ export function invoices(component, model, today, filterStates) {
       )
       .sort(
         (a, b) =>
-          (st.sort.value === 'asc' ? 1 : -1) *
-          (a.purchase_date.localeCompare(b.purchase_date) || a.id - b.id),
+          compareRows(a, b, st.sortKey, st.sort.value === 'asc' ? 1 : -1) ||
+          (st.sort.value === 'asc' ? 1 : -1) * (a.id - b.id),
       );
     $('purchaseChoices').innerHTML = table(
       ['選択', '発注番号', '枝番', '仕入日', '金額'],
@@ -266,7 +279,9 @@ export function invoices(component, model, today, filterStates) {
         (p) =>
           `<tr><td><input type="checkbox" class="purchaseChoice" value="${p.id}" ${chosenPurchases.has(p.id) ? 'checked' : ''}></td><td>${esc(p.order_number)}</td><td>${p.branch_number}</td><td>${p.purchase_date}</td><td>${money(p.amount_jpy, 'JPY')}</td></tr>`,
       ),
+      [null, 'order_number', 'branch_number', 'purchase_date', 'amount_jpy'],
     );
+    markSort($('purchaseChoices'), st.sortKey, st.sort.value);
     chosenPurchases.update(candidates, rows, [
       sid,
       only,
@@ -275,6 +290,7 @@ export function invoices(component, model, today, filterStates) {
       st.day.value,
       st.search.value,
       st.sort.value,
+      st.sortKey,
     ]);
     const root = $('purchaseChoices');
     const header = root.querySelector('th');

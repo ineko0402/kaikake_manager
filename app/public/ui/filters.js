@@ -1,3 +1,5 @@
+import { compareRows, markSort } from './sorting.js';
+
 export function filters(component, componentFor, model, today) {
   const view = component.view;
   const $ = (id) => view.find(id);
@@ -40,9 +42,32 @@ export function filters(component, componentFor, model, today) {
     const [period, prev, month, next, day, search, status, method, sort, reset, count] = bar.children;
     method.hidden = id === 'purchaseTable' || id === 'purchaseChoices';
     status.hidden = ['purchaseChoices', 'allocationChoices'].includes(id);
-    filterStates[id] = { period, prev, month, next, day, search, status, method, sort, count };
+    const dateKey = configs[id][0];
+    const controls = {
+      period,
+      prev,
+      month,
+      next,
+      day,
+      search,
+      status,
+      method,
+      sort,
+      count,
+      sortKey: dateKey,
+    };
+    filterStates[id] = controls;
     $(id).before(bar);
     const update = () => filter.emit('filter', id);
+    sort.hidden = true;
+    filter.on($(id), 'click', 'sortFilteredColumn', ({ target }) => {
+      const key = target.closest('[data-sort-key]')?.dataset.sortKey;
+      if (!key) return;
+      sort.value = key === controls.sortKey && sort.value === 'asc' ? 'desc' : 'asc';
+      controls.sortKey = key;
+      update();
+      $(id).querySelector(`[data-sort-key="${key}"]`)?.focus({ preventScroll: true });
+    });
     filter.on(bar, 'input', 'inputFilter', update);
     filter.on(bar, 'change', 'changeFilter', update);
     for (const [b, n] of [
@@ -60,6 +85,7 @@ export function filters(component, componentFor, model, today) {
       period.value = 'all';
       search.value = status.value = method.value = '';
       sort.value = ['purchaseChoices', 'allocationChoices'].includes(id) ? 'asc' : 'desc';
+      controls.sortKey = dateKey;
       update();
     });
   }
@@ -103,13 +129,15 @@ export function filters(component, componentFor, model, today) {
         );
         if (!tr.hidden) count++;
       }
-      trs.sort((a, b) => {
-        const x = map.get(a.cells[0]?.textContent),
-          y = map.get(b.cells[0]?.textContent);
-        return (
-          (st.sort.value === 'asc' ? 1 : -1) * String(x?.[key] || '').localeCompare(String(y?.[key] || ''))
-        );
-      });
+      trs.sort((a, b) =>
+        compareRows(
+          map.get(a.cells[0].textContent),
+          map.get(b.cells[0].textContent),
+          st.sortKey,
+          st.sort.value === 'asc' ? 1 : -1,
+        ),
+      );
+      markSort($(id), st.sortKey, st.sort.value);
       for (const tr of trs) body.append(tr);
       st.count.textContent = count + '件';
     }
