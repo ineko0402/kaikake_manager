@@ -165,6 +165,28 @@ try {
     await page.locator('[data-page="workflow"]').click();
     assert(await page.evaluate(() => document.documentElement.scrollHeight === innerHeight));
     assert.equal(await page.locator('header').evaluate((node) => node.getBoundingClientRect().top), 0);
+    await page.locator('[data-page="purchases"]').click();
+    await page.getByRole('button', { name: '仕入明細', exact: true }).click();
+    const purchaseGrid = page.locator('#purchaseTable');
+    await purchaseGrid.locator('th[aria-sort=descending] [data-sort-key=purchase_date]').waitFor();
+    const amountHeader = purchaseGrid.locator('[data-sort-key=amount_jpy]');
+    const readAmounts = () =>
+      purchaseGrid
+        .locator('tbody tr:visible')
+        .evaluateAll((rows) => rows.map((row) => Number(row.cells[5].textContent.replace(/[^0-9-]/g, ''))));
+    await amountHeader.click();
+    const ascending = await readAmounts();
+    assert.deepEqual(
+      ascending,
+      [...ascending].sort((a, b) => a - b),
+    );
+    await amountHeader.press('Enter');
+    assert.deepEqual(await readAmounts(), [...ascending].reverse());
+    const purchaseFilters = page.locator('#purchases .filterbar');
+    await purchaseFilters.locator('input[type=search]').fill('TEST-PO-01');
+    assert.deepEqual(await readAmounts(), [18000, 12000]);
+    await purchaseFilters.getByRole('button', { name: '解除', exact: true }).click();
+    await purchaseGrid.locator('th[aria-sort=descending] [data-sort-key=purchase_date]').waitFor();
     await page.locator('[data-page="invoices"]').click();
     const purchaseDetails = page.locator('#invoicePurchaseDetails');
     for (const width of [950, 960, 640, 390]) {

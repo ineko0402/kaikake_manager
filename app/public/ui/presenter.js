@@ -3,10 +3,17 @@ const esc = (s) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
-function table(headers, rows) {
+function table(headers, rows, sortKeys = []) {
   return (
     '<table><thead><tr>' +
-    headers.map((x) => '<th>' + esc(x) + '</th>').join('') +
+    headers
+      .map((label, index) => {
+        const key = sortKeys[index];
+        return key
+          ? `<th scope="col"><button type="button" class="column-sort" data-sort-key="${key}">${esc(label)} <span aria-hidden="true">↕</span></button></th>`
+          : `<th scope="col">${esc(label)}</th>`;
+      })
+      .join('') +
     '</tr></thead><tbody>' +
     rows.join('') +
     '</tbody></table>'
@@ -39,6 +46,7 @@ export function purchaseTable(rows) {
       (p) =>
         `<tr><td>${p.id}</td><td>${esc(p.supplier_code)}</td><td>${esc(p.order_number)}</td><td>${p.branch_number}</td><td>${p.purchase_date}</td><td>${money(p.amount_jpy, 'JPY')}</td><td>${esc(p.invoice_number || '未紐付け')}</td><td><button class="editPurchase" data-id="${p.id}">編集</button>${!p.invoice_id ? `<button class="cancelPurchase" data-id="${p.id}">取消</button>` : ''}</td></tr>`,
     ),
+    ['id', 'supplier_code', 'order_number', 'branch_number', 'purchase_date', 'amount_jpy', 'invoice_number'],
   );
 }
 
