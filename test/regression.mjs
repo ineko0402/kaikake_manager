@@ -162,6 +162,17 @@ try {
     const issues = [];
     page.on('pageerror', (error) => issues.push(error.message));
     await page.goto(base);
+    async function sortColumn(container, key) {
+      const button = page.locator(container + ' [data-sort-key="' + key + '"]');
+      await button.click();
+      assert.match(
+        await button.evaluate((node) => node.closest('th').getAttribute('aria-sort')),
+        /^(ascending|descending)$/,
+      );
+    }
+    await page.locator('#dashboard summary').click();
+    await sortColumn('#dashboardTable', 'remaining_minor');
+
     await page.locator('[data-page="workflow"]').click();
     assert(await page.evaluate(() => document.documentElement.scrollHeight === innerHeight));
     assert.equal(await page.locator('header').evaluate((node) => node.getBoundingClientRect().top), 0);
@@ -261,6 +272,8 @@ try {
     });
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.locator('#chooseVisible').click();
+    await sortColumn('#purchaseChoices', 'amount_jpy');
+    assert.equal(await page.locator('#purchaseChoices input.purchaseChoice:checked').count(), 1);
     await purchaseDetails.locator('summary').click();
     assert.equal(await page.locator('#chosenSummary').isVisible(), true);
     const invoiceTotal = page.locator('#invoiceForm [name=total]');
@@ -279,8 +292,10 @@ try {
     await page.getByRole('button', { name: '前払・差額調整' }).click();
     assert.equal(await page.locator('#advanceForm').isVisible(), true);
     assert.equal(await page.locator('#adjustmentTable').isVisible(), true);
+    await sortColumn('#adjustmentTable', 'amount_minor');
     await page.getByRole('button', { name: '決済履歴', exact: true }).click();
     assert.equal(await page.locator('#paymentTable').isVisible(), true);
+    await sortColumn('#paymentTable', 'amount_minor');
     await page.locator('#voucherMonth').fill('2026-11');
     const [monthField, worksheetButton] = await Promise.all(
       ['#voucherMonth', '#openVoucher'].map((selector) => page.locator(selector).boundingBox()),
@@ -297,7 +312,13 @@ try {
     assert.match(await sheet.innerText(), /参考 150 円 \/ USD/);
     assert.equal(await sheet.locator('table').first().locator('tbody tr').count(), 3);
     const ledger = sheet.locator('table').first();
-    assert.deepEqual((await ledger.locator('th').allTextContents()).slice(3, 5), ['決済額', '仕入額（円）']);
+    await sortColumn('#voucherSheet', 'purchase_jpy');
+    assert.deepEqual(
+      (await ledger.locator('th button').allTextContents())
+        .slice(3, 5)
+        .map((label) => label.replace(/ [↕↑↓]$/, '')),
+      ['決済額', '仕入額（円）'],
+    );
     const transferRow = ledger.locator('tbody tr').filter({ hasText: 'TEST-PARTIAL' });
     assert.equal(await transferRow.locator('td').nth(4).innerText(), '27,000 JPY');
     assert.equal(
@@ -378,6 +399,8 @@ try {
       .nth(2)
       .click({ modifiers: ['Shift'] });
     assert.match(await page.locator('#allocSummary').innerText(), /選択 3件/);
+    await sortColumn('#allocationChoices', 'remaining_minor');
+    assert.equal(await page.locator('#allocationChoices .allocCheck:checked').count(), 3);
     for (const width of [950, 640]) {
       await page.setViewportSize({ width, height: 720 });
       await page.locator('main').evaluate((node) => {
@@ -411,6 +434,7 @@ try {
     await page.locator('#actualMonth').fill('2026-11');
     await page.getByText('2件 ／', { exact: false }).waitFor();
     assert.match(await page.locator('#actualTable').textContent(), /編集済み/);
+    await sortColumn('#actualTable', 'amount_minor');
     await page.locator('[data-page="supplier"]').click();
     const includesModules = await page.locator('script[type=module][src="/app.js"]').count();
     if (includesModules) {
@@ -453,6 +477,20 @@ try {
     assert.match(await page.locator('#transferSelectionSummary').innerText(), /選択 1件.*60\.00 USD/);
     const returnRow = page.locator('#transferTable tr').filter({ hasText: 'TEST-RETURN-OPEN' });
     await returnRow.locator('.transferCheck').check();
+    await sortColumn('#transferTable', 'remaining_minor');
+    assert.equal(await unpaid.locator('.transferCheck').isChecked(), true);
+    assert.equal(await returnRow.locator('.transferCheck').isChecked(), true);
+    assert(
+      await page
+        .locator('#transferTable tbody')
+        .evaluateAll((groups) =>
+          groups.every(
+            (group) =>
+              group.rows[0].classList.contains('transfer-group') &&
+              group.rows[0].querySelector('input').dataset.ids.split(',').length === group.rows.length - 1,
+          ),
+        ),
+    );
     assert.match(
       await page.locator('#transferSelectionSummary').innerText(),
       /選択 2件.*55\.00 USD.*返品含む/,
@@ -505,7 +543,7 @@ try {
     await page.locator('#openFeedback').click();
     await page.locator('#feedbackHistory').click();
     await page.getByText('Browser regression case').waitFor();
-    await page.locator('#feedbackSort').selectOption('oldest');
+    await page.locator('#feedbackList [data-sort-key=created_at]').click();
     assert.match(await page.locator('#feedbackList tbody tr').first().innerText(), /未対応要望/);
     await page.locator('#copyFeedback').click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -530,6 +568,7 @@ try {
     const unlinkedInvoice = page.locator('#invoiceTable tr').filter({ hasText: 'TEST-UNPAID' });
     await unlinkedInvoice.getByText('未紐付け', { exact: true }).waitFor();
     const advanceRow = page.locator('#invoiceTable tr').filter({ hasText: 'TEST-ADVANCE' });
+    await sortColumn('#invoiceTable', 'purchase_count');
     assert.equal(await advanceRow.locator('td').nth(3).innerText(), '1件');
     await page.goBack();
     await page.locator('#workflow.active').waitFor();
@@ -541,6 +580,8 @@ try {
     assert.match(await page.locator('#invoiceArrivalTitle').innerText(), /TEST-ADVANCE/);
     assert.equal(await page.locator('#invoiceEditPanel').isVisible(), false);
     await page.getByRole('checkbox', { name: 'CHECK-ARRIVAL 枝番1' }).check();
+    await sortColumn('#invoiceArrivalChoices', 'amount_jpy');
+    assert.equal(await page.getByRole('checkbox', { name: 'CHECK-ARRIVAL 枝番1' }).isChecked(), true);
     await page.locator('#linkArrival').click();
     await page.getByText('仕入明細 1件を紐付けました').waitFor();
     assert.equal(await advanceRow.locator('td').nth(3).innerText(), '2件');

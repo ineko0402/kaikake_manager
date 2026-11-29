@@ -1,3 +1,4 @@
+import { tableSort } from './sorting.js';
 import { money, dashboardTable } from './presenter.js';
 export function dashboard(component, model, today) {
   const view = component.view;
@@ -58,9 +59,14 @@ export function dashboard(component, model, today) {
     component.emit('navigate', { page: 'transfers', plan: true, currentMonth: true });
   });
 
-  function render() {
+  const sort = tableSort(component, $('dashboardTable'), renderTable);
+  function renderTable() {
     const open = model.invoices.filter((i) => i.remaining_minor !== 0);
-    view.render({ dashboardTable: { html: dashboardTable(open) } });
+    view.render({ dashboardTable: { html: dashboardTable(sort.rows(open)) } });
+    sort.mark();
+  }
+  function render() {
+    renderTable();
     renderDashboard();
   }
   return { render };

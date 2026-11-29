@@ -1,4 +1,4 @@
-const purchaseTextOrder = new Intl.Collator('ja', { numeric: true });
+import { compareRows, markSort } from './sorting.js';
 
 export function filters(component, componentFor, model, today) {
   const view = component.view;
@@ -42,21 +42,32 @@ export function filters(component, componentFor, model, today) {
     const [period, prev, month, next, day, search, status, method, sort, reset, count] = bar.children;
     method.hidden = id === 'purchaseTable' || id === 'purchaseChoices';
     status.hidden = ['purchaseChoices', 'allocationChoices'].includes(id);
-    const controls = { period, prev, month, next, day, search, status, method, sort, count };
+    const dateKey = configs[id][0];
+    const controls = {
+      period,
+      prev,
+      month,
+      next,
+      day,
+      search,
+      status,
+      method,
+      sort,
+      count,
+      sortKey: dateKey,
+    };
     filterStates[id] = controls;
     $(id).before(bar);
     const update = () => filter.emit('filter', id);
-    if (id === 'purchaseTable') {
-      sort.hidden = true;
-      controls.sortKey = 'purchase_date';
-      filter.on($(id), 'click', 'sortPurchaseColumn', ({ target }) => {
-        const key = target.closest('[data-sort-key]')?.dataset.sortKey;
-        if (!key) return;
-        sort.value = key === controls.sortKey && sort.value === 'asc' ? 'desc' : 'asc';
-        controls.sortKey = key;
-        update();
-      });
-    }
+    sort.hidden = true;
+    filter.on($(id), 'click', 'sortFilteredColumn', ({ target }) => {
+      const key = target.closest('[data-sort-key]')?.dataset.sortKey;
+      if (!key) return;
+      sort.value = key === controls.sortKey && sort.value === 'asc' ? 'desc' : 'asc';
+      controls.sortKey = key;
+      update();
+      $(id).querySelector(`[data-sort-key="${key}"]`)?.focus({ preventScroll: true });
+    });
     filter.on(bar, 'input', 'inputFilter', update);
     filter.on(bar, 'change', 'changeFilter', update);
     for (const [b, n] of [
@@ -74,7 +85,7 @@ export function filters(component, componentFor, model, today) {
       period.value = 'all';
       search.value = status.value = method.value = '';
       sort.value = ['purchaseChoices', 'allocationChoices'].includes(id) ? 'asc' : 'desc';
-      if (id === 'purchaseTable') controls.sortKey = 'purchase_date';
+      controls.sortKey = dateKey;
       update();
     });
   }
@@ -118,26 +129,15 @@ export function filters(component, componentFor, model, today) {
         );
         if (!tr.hidden) count++;
       }
-      const sortKey = st.sortKey ?? key;
-      const direction = st.sort.value === 'asc' ? 1 : -1;
-      trs.sort((a, b) => {
-        const x = map.get(a.cells[0]?.textContent)?.[sortKey];
-        const y = map.get(b.cells[0]?.textContent)?.[sortKey];
-        if (id === 'purchaseTable') {
-          if (x == null || y == null) return Number(x == null) - Number(y == null);
-          return direction * (typeof x === 'number' ? x - y : purchaseTextOrder.compare(x, y));
-        }
-        return direction * String(x || '').localeCompare(String(y || ''));
-      });
-      if (id === 'purchaseTable') {
-        for (const button of $(id).querySelectorAll('[data-sort-key]')) {
-          const active = sortKey === button.dataset.sortKey;
-          const header = button.closest('th');
-          if (active) header.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
-          else header.removeAttribute('aria-sort');
-          button.querySelector('span').textContent = active ? (direction === 1 ? '↑' : '↓') : '↕';
-        }
-      }
+      trs.sort((a, b) =>
+        compareRows(
+          map.get(a.cells[0].textContent),
+          map.get(b.cells[0].textContent),
+          st.sortKey,
+          st.sort.value === 'asc' ? 1 : -1,
+        ),
+      );
+      markSort($(id), st.sortKey, st.sort.value);
       for (const tr of trs) body.append(tr);
       st.count.textContent = count + '件';
     }

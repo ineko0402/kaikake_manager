@@ -1,3 +1,4 @@
+import { tableSort } from './sorting.js';
 import { api, post } from './api.js';
 import { money, minorText, transferTable, transferHistory } from './presenter.js';
 export function transfers(component, model, today) {
@@ -35,8 +36,11 @@ export function transfers(component, model, today) {
       if (request === planRequest) msg(e.message, true);
     }
   }
+  const planSort = tableSort(component, $('transferTable'), () => planSort.groups());
+  const actualSort = tableSort(component, $('actualTable'), renderActual, 'payment_date');
   function renderTransfers() {
     view.render({ transferTable: { html: transferTable(transferRows) } });
+    planSort.groups();
     for (const checkbox of view.all('.groupCheck')) {
       component.on(checkbox, 'change', 'toggleTransferGroup', () => {
         for (const id of checkbox.dataset.ids.split(',').map(Number)) setSelected(id, checkbox.checked);
@@ -202,7 +206,7 @@ export function transfers(component, model, today) {
     try {
       const rows = await api('/api/transfers/history?month=' + encodeURIComponent($('actualMonth').value));
       if (request !== actualRequest) return;
-      actualRows = rows;
+      actualRows = rows.map((row) => ({ ...row, allocation_count: row.allocations.length }));
       renderActual();
     } catch (e) {
       if (request !== actualRequest) return;
@@ -211,7 +215,8 @@ export function transfers(component, model, today) {
     }
   }
   function renderActual() {
-    view.render(transferHistory(actualRows));
+    view.render(transferHistory(actualSort.rows(actualRows)));
+    actualSort.mark();
   }
   function excelCell(v) {
     const s = String(v ?? '').replace(/[\t\r\n]/g, ' ');
@@ -220,17 +225,19 @@ export function transfers(component, model, today) {
   component.on($('copyActual'), 'click', 'copyActual', async () => {
     const text = [
       '送金日\t支払先\t仕入先\t区分\t通貨\t送金額\t決済ID',
-      ...actualRows.map((r) =>
-        [
-          r.payment_date,
-          excelCell(r.payee_name),
-          excelCell(r.supplier_name),
-          r.method === 'advance' ? '前払' : '通常送金',
-          r.currency,
-          minorText(r.amount_minor, r.currency),
-          r.id,
-        ].join('\t'),
-      ),
+      ...actualSort
+        .rows(actualRows)
+        .map((r) =>
+          [
+            r.payment_date,
+            excelCell(r.payee_name),
+            excelCell(r.supplier_name),
+            r.method === 'advance' ? '前払' : '通常送金',
+            r.currency,
+            minorText(r.amount_minor, r.currency),
+            r.id,
+          ].join('\t'),
+        ),
     ].join('\n');
     try {
       await view.copy(text);

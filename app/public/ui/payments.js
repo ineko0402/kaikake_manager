@@ -1,3 +1,4 @@
+import { compareRows, markSort, tableSort } from './sorting.js';
 import { supplierPicker } from './supplierpicker.js';
 import { inPeriod, updatePeriodControls } from './filters.js';
 import { Selection } from './selection.js';
@@ -113,16 +114,25 @@ export function payments(component, model, today, filterStates) {
             (!st.method.value || i.settlement_method === st.method.value) &&
             i.invoice_number.toLowerCase().includes(st.search.value.toLowerCase()),
       )
-      .sort((a, b) =>
-        !a.due_date
-          ? !b.due_date
-            ? a.id - b.id
-            : 1
-          : !b.due_date
-            ? -1
-            : (st.sort.value === 'asc' ? 1 : -1) * (a.due_date.localeCompare(b.due_date) || a.id - b.id),
+      .map((row) => {
+        const raw = allocationSelected.get(row.id);
+        const amount = raw?.trim().replace(/,/g, '');
+        return {
+          ...row,
+          allocation_minor:
+            raw === undefined
+              ? row.remaining_minor
+              : amount && Number.isFinite(Number(amount))
+                ? Math.round(Number(amount) * (c === 'JPY' ? 1 : 100))
+                : null,
+        };
+      })
+      .sort(
+        (a, b) =>
+          compareRows(a, b, st.sortKey, st.sort.value === 'asc' ? 1 : -1) ||
+          (st.sort.value === 'asc' ? 1 : -1) * (a.id - b.id),
       );
-    allocationSelected.update(candidates, rows);
+    allocationSelected.update(candidates, rows, [st.sortKey, st.sort.value]);
     const defaultAmount = (id) =>
       minorText(candidates.find((invoice) => invoice.id === id).remaining_minor, c);
     const root = $('allocationChoices');
@@ -132,7 +142,9 @@ export function payments(component, model, today, filterStates) {
         (i) =>
           `<tr><td><input type="checkbox" class="allocCheck" value="${i.id}" ${allocationSelected.has(i.id) ? 'checked' : ''}></td><td>${esc(i.invoice_number)}</td><td>${esc(i.due_date || '未設定')}</td><td>${money(i.remaining_minor, c)}</td><td><input class="allocAmount compact" data-id="${i.id}" value="${esc(allocationSelected.get(i.id) ?? minorText(i.remaining_minor, c))}" ${allocationSelected.has(i.id) ? '' : 'disabled'}></td></tr>`,
       ),
+      [null, 'invoice_number', 'due_date', 'remaining_minor', 'allocation_minor'],
     );
+    markSort(root, st.sortKey, st.sort.value);
     function summary() {
       let sum = 0,
         ok = true;
@@ -191,10 +203,10 @@ export function payments(component, model, today, filterStates) {
   component.on($('onlyAlloc'), 'change', 'showSelectedAllocations', renderAllocationChoices);
   component.on($('paymentForm').elements.method, 'change', 'changePaymentMethod', renderAllocationChoices);
 
-  function render() {
-    supplier.refresh();
-    view.render({ adjustmentTable: { html: adjustmentTable(model.adjustments) } });
-    view.render({ paymentTable: { html: paymentTable(model.payments) } });
+  const adjustmentSort = tableSort(component, $('adjustmentTable'), renderAdjustments);
+  function renderAdjustments() {
+    view.render({ adjustmentTable: { html: adjustmentTable(adjustmentSort.rows(model.adjustments)) } });
+    adjustmentSort.mark();
     view.all('.cancelAdjustment').forEach((b) =>
       component.on(b, 'click', 'cancelAdjustment', async () => {
         const reason = view.prompt('差額調整の取消理由');
@@ -208,6 +220,11 @@ export function payments(component, model, today, filterStates) {
         }
       }),
     );
+  }
+  function render() {
+    supplier.refresh();
+    renderAdjustments();
+    view.render({ paymentTable: { html: paymentTable(model.payments) } });
     view.all('.cancelPayment').forEach((b) =>
       component.on(b, 'click', 'cancelPayment', async () => {
         const reason = view.prompt('取消理由を入力してください');
