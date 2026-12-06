@@ -3,13 +3,22 @@ const esc = (s) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
-function table(headers, rows) {
+function table(headers, rows, sortKeys = [], grouped = false) {
   return (
     '<table><thead><tr>' +
-    headers.map((x) => '<th>' + esc(x) + '</th>').join('') +
-    '</tr></thead><tbody>' +
-    rows.join('') +
-    '</tbody></table>'
+    headers
+      .map((label, index) => {
+        const key = sortKeys[index];
+        return key
+          ? `<th scope="col"><button type="button" class="column-sort" data-sort-key="${key}">${esc(label)} <span aria-hidden="true">↕</span></button></th>`
+          : `<th scope="col">${esc(label)}</th>`;
+      })
+      .join('') +
+    '</tr></thead>' +
+    (grouped
+      ? rows.map((group) => '<tbody>' + group + '</tbody>').join('')
+      : '<tbody>' + rows.join('') + '</tbody>') +
+    '</table>'
   );
 }
 function td(...vals) {
@@ -39,6 +48,7 @@ export function purchaseTable(rows) {
       (p) =>
         `<tr><td>${p.id}</td><td>${esc(p.supplier_code)}</td><td>${esc(p.order_number)}</td><td>${p.branch_number}</td><td>${p.purchase_date}</td><td>${money(p.amount_jpy, 'JPY')}</td><td>${esc(p.invoice_number || '未紐付け')}</td><td><button class="editPurchase" data-id="${p.id}">編集</button>${!p.invoice_id ? `<button class="cancelPurchase" data-id="${p.id}">取消</button>` : ''}</td></tr>`,
     ),
+    ['id', 'supplier_code', 'order_number', 'branch_number', 'purchase_date', 'amount_jpy', 'invoice_number'],
   );
 }
 
@@ -49,6 +59,16 @@ export function invoiceTable(rows) {
       (i) =>
         `<tr><td>${i.id}</td><td>${esc(i.supplier_name)}</td><td>${esc(i.invoice_number)}</td><td>${i.purchase_count ? `${i.purchase_count}件` : '<strong class="pill">未紐付け</strong>'}</td><td>${i.invoice_date}</td><td>${money(i.total_minor, i.currency)}${i.difference_reason ? '<small class="subtext">' + esc(i.difference_reason) + '</small>' : ''}</td><td>${money(i.remaining_minor, i.currency)}</td><td>${i.due_date || '未設定'}</td><td><button type="button" class="linkInvoicePurchases" data-id="${i.id}">仕入を紐付け</button><button class="editInvoice" data-id="${i.id}">編集</button><button class="cancelInvoice" data-id="${i.id}">取消</button></td></tr>`,
     ),
+    [
+      'id',
+      'supplier_name',
+      'invoice_number',
+      'purchase_count',
+      'invoice_date',
+      'total_minor',
+      'remaining_minor',
+      'due_date',
+    ],
   );
 }
 
@@ -59,6 +79,7 @@ export function paymentTable(rows) {
       (p) =>
         `<tr><td>${p.id}</td><td>${esc(p.supplier_name)}</td><td>${esc(p.method)}</td><td>${p.payment_date}</td><td>${money(p.amount_minor, p.currency)}</td><td>${money(p.remaining_minor, p.currency)}</td><td>${p.status}</td><td>${p.status === 'active' ? `<button class="cancelPayment" data-id="${p.id}">取消</button>` : ''}</td></tr>`,
     ),
+    ['id', 'supplier_name', 'method', 'payment_date', 'amount_minor', 'remaining_minor', 'status'],
   );
 }
 
@@ -69,6 +90,7 @@ export function adjustmentTable(rows) {
       (a) =>
         `<tr><td>${a.id}</td><td>${esc(a.invoice_number)}</td><td>${money(a.amount_minor, a.currency)}</td><td>${esc(a.reason)}</td><td>${esc(a.status)}</td><td>${a.status === 'active' ? `<button class="cancelAdjustment" data-id="${a.id}">取消</button>` : ''}</td></tr>`,
     ),
+    ['id', 'invoice_number', 'amount_minor', 'reason', 'status'],
   );
 }
 
@@ -78,6 +100,7 @@ export function dashboardTable(rows) {
     rows.map((i) =>
       td(i.id, i.supplier_name, i.invoice_number, i.due_date, money(i.remaining_minor, i.currency)),
     ),
+    ['id', 'supplier_name', 'invoice_number', 'due_date', 'remaining_minor'],
   );
 }
 
@@ -88,6 +111,7 @@ export function feedbackTable(rows) {
       (x) =>
         `<tr><td>${esc(x.created_at)}</td><td>${esc(x.category)}</td><td>${esc(x.page)}</td><td class="preserve-lines">${esc(x.content)}</td><td>${esc(x.version)}</td><td><input type="checkbox" data-feedback="${x.id}" ${x.done ? 'checked' : ''}></td></tr>`,
     ),
+    ['created_at', 'category', 'page', 'content', 'version', 'done'],
   );
 }
 
@@ -98,15 +122,21 @@ export function transferTable(rows) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(x);
   }
-  let html = '';
+  const sections = [];
   for (const [key, items] of groups) {
     const [payee, bank, currency] = JSON.parse(key);
     const total = items.reduce((n, x) => n + x.remaining_minor, 0);
-    html += `<tr class="transfer-group"><td><input type="checkbox" class="groupCheck" data-ids="${items.map((x) => x.id).join(',')}"></td><td><strong>${esc(payee)}</strong></td><td>${esc(bank)}</td><td>${esc(currency)}</td><td>${money(total, currency)}</td></tr>`;
+    let html = `<tr class="transfer-group" data-currency="${esc(currency)}"><td><input type="checkbox" class="groupCheck" data-ids="${items.map((x) => x.id).join(',')}"></td><td data-sort-value="${esc(payee)}"><strong>${esc(payee)}</strong></td><td data-sort-value="${esc(bank)}">${esc(bank)}</td><td data-sort-value="${esc(currency)}">${esc(currency)}</td><td data-sort-value="${total}">${money(total, currency)}</td></tr>`;
     for (const i of items)
-      html += `<tr><td><input type="checkbox" class="transferCheck" data-id="${i.id}"></td><td>　${esc(i.invoice_number)}</td><td>${esc(i.supplier_name)}</td><td>${i.due_date || '未設定'}</td><td>${money(i.remaining_minor, i.currency)} <input class="transferAmount compact transfer-amount-input" data-id="${i.id}" aria-label="${esc(i.invoice_number)}の送金額" placeholder="全額（変更可）"></td></tr>`;
+      html += `<tr data-currency="${esc(i.currency)}"><td><input type="checkbox" class="transferCheck" data-id="${i.id}"></td><td data-sort-value="${esc(i.invoice_number)}">　${esc(i.invoice_number)}</td><td data-sort-value="${esc(i.supplier_name)}">${esc(i.supplier_name)}</td><td data-sort-value="${esc(i.due_date)}">${i.due_date || '未設定'}</td><td data-sort-value="${i.remaining_minor}">${money(i.remaining_minor, i.currency)} <input class="transferAmount compact transfer-amount-input" data-id="${i.id}" aria-label="${esc(i.invoice_number)}の送金額" placeholder="全額（変更可）"></td></tr>`;
+    sections.push(html);
   }
-  return table(['選択', '支払先・INVOICE', '受取人コード／仕入先', '通貨／予定日', '残高'], [html]);
+  return table(
+    ['選択', '支払先・INVOICE', '受取人コード／仕入先', '通貨／予定日', '残高'],
+    sections,
+    [null, 'payee_name', 'bank_beneficiary_code', 'currency', 'remaining_minor'],
+    true,
+  );
 }
 
 export function transferHistory(actualRows) {
@@ -120,6 +150,16 @@ export function transferHistory(actualRows) {
           (r) =>
             `<tr><td>${esc(r.payment_date)}</td><td>${esc(r.payee_name)}</td><td>${esc(r.supplier_name)}</td><td>${r.method === 'advance' ? '前払' : '通常送金'}</td><td>${esc(r.currency)}</td><td>${money(r.amount_minor, r.currency)}</td><td><details><summary>${r.allocations.length}件</summary>${r.allocations.map((a) => `<div>${esc(a.invoice_number)}：${money(a.amount_minor, r.currency)}</div>`).join('') || '未充当'}</details></td><td>${r.remittance_message == null ? '未記録' : `<details><summary>表示</summary><pre class="preserve-lines">${esc(r.remittance_message)}</pre></details>`}</td></tr>`,
         ),
+        [
+          'payment_date',
+          'payee_name',
+          'supplier_name',
+          'method',
+          'currency',
+          'amount_minor',
+          'allocation_count',
+          'remittance_message',
+        ],
       )
     : '対象月の送金実績はありません。';
   return {

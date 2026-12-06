@@ -441,4 +441,15 @@ body {
   #voucherSheet tr {
     break-inside: avoid;
   }
+
+  #voucherSheet .column-sort {
+    min-height: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+  }
+
+  #voucherSheet .column-sort span {
+    display: none;
+  }
 }
