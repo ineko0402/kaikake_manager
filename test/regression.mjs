@@ -215,6 +215,11 @@ try {
         assert(bounds.x >= 0 && bounds.x + bounds.width <= width);
       }
     }
+    const tabColor = await page.locator('#invoices .tabs button[aria-pressed=true]').evaluate(
+      (button) => getComputedStyle(button).backgroundColor,
+    );
+    const saveColor = await page.locator('#saveInvoice').evaluate((button) => getComputedStyle(button).backgroundColor);
+    assert.notEqual(tabColor, saveColor);
     await page.locator('#saveInvoice').click();
     assert.equal(await page.locator('#invoiceSaveStatus').innerText(), '仕入先を候補から選択してください');
     assert.equal(
@@ -242,6 +247,11 @@ try {
     await supplierSearch.press('ArrowDown');
     await supplierSearch.press('Enter');
     assert.equal(await supplierSearch.inputValue(), 'T001 テスト商事');
+    assert.equal(await page.locator('#invoiceSaveStatus').innerText(), '');
+    await page.locator('#saveInvoice').click();
+    assert.equal(await page.locator('#invoiceSaveStatus').innerText(), 'INVOICE番号を入力してください');
+    assert.equal(await page.locator('#invoiceNumber').getAttribute('aria-invalid'), 'true');
+    assert.equal(await page.locator('#invoiceNumber').evaluate((field) => field === document.activeElement), true);
     await supplierSearch.fill('テスト工業');
     assert.equal(await supplierSearch.evaluate((field) => field.validity.valid), false);
     await supplierSearch.press('Escape');
@@ -507,6 +517,9 @@ try {
       });
       const review = await page.locator('#confirmTransfers').boundingBox();
       assert(review.y >= 0 && review.y + review.height <= 720);
+      assert(await page.locator('#transferTable').evaluate((grid) => grid.scrollWidth === grid.clientWidth));
+      const amount = await unpaid.locator('.transferAmount').boundingBox();
+      assert(amount.x >= 0 && amount.x + amount.width <= width);
     }
     await page.setViewportSize({ width: 1280, height: 720 });
     const draft = page.locator('#remittanceCards textarea');
@@ -611,6 +624,13 @@ try {
     );
     await page.locator('[data-page="dashboard"]').click();
     assert.equal(await page.locator('#summary [data-voucher]').isVisible(), true);
+    const [tasks, schedule] = await Promise.all(
+      ['#dashTasks', '#summary'].map((selector) => page.locator(selector).boundingBox()),
+    );
+    assert(tasks.y < schedule.y);
+    await page.locator('#dashLinks').getByRole('button', { name: /未充当前払/ }).click();
+    await page.locator('#payments.active .tabs [aria-pressed=true]').filter({ hasText: '前払・差額調整' }).waitFor();
+    await page.locator('[data-page="dashboard"]').click();
     await page.getByRole('button', { name: /未紐付け仕入.*INVOICEへ/ }).click();
     await page.locator('#invoices.active .tabs button.active').filter({ hasText: '新しいINVOICE' }).waitFor();
 
@@ -679,6 +699,16 @@ try {
     await advanceSearch.fill('T002');
     await advanceSearch.press('Enter');
     const advanceTargetSearch = page.locator('#advanceInvoiceSearch');
+    const advanceAction = page.locator('#advanceForm [name=action]');
+    const expenseReason = page.locator('#advanceForm [name=reason]');
+    assert.match(await page.locator('#advanceBalance').innerText(), /未充当残高 .+/);
+    assert.equal(await expenseReason.isVisible(), false);
+    await advanceAction.selectOption('expense');
+    assert.equal(await advanceTargetSearch.isVisible(), false);
+    assert.equal(await expenseReason.isVisible(), true);
+    assert.equal(await expenseReason.evaluate((field) => field.required && !field.disabled), true);
+    await advanceAction.selectOption('allocation');
+    assert.equal(await expenseReason.isDisabled(), true);
     await advanceTargetSearch.fill('CHECK-ADVANCE-TARGET');
     await advanceTargetSearch.press('Enter');
     assert.equal(await page.locator('#advanceForm [name=invoice_id]').inputValue(), String(chargeTarget.id));

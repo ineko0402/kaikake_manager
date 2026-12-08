@@ -35,6 +35,17 @@ export function invoices(component, model, today, filterStates) {
   component.on(form.elements.supplier_id, 'change', 'invoiceSupplier', changeSupplier);
   const msg = (text, error = false) => component.emit('status', { text, error });
   const refresh = () => component.emit('refresh');
+  let invalidField;
+  function clearFieldError() {
+    invalidField?.removeAttribute('aria-invalid');
+    invalidField = undefined;
+    saveStatus('');
+  }
+  function clearCorrectedFieldError() {
+    if (invalidField?.validity.valid) clearFieldError();
+  }
+  component.on(form, 'input', 'clearCorrectedInvoiceFieldError', clearCorrectedFieldError);
+  component.on(form.elements.supplier_id, 'change', 'clearCorrectedInvoiceSupplierError', clearCorrectedFieldError);
   function saveStatus(text, error = false) {
     view.render({ invoiceSaveStatus: { text, className: error ? 'error' : '' } });
   }
@@ -42,6 +53,9 @@ export function invoices(component, model, today, filterStates) {
     if (!field.required) continue;
     component.on(field, 'invalid', 'showMissingInvoiceField', () => {
       if (form.querySelector(':invalid') !== field) return;
+      invalidField?.removeAttribute('aria-invalid');
+      invalidField = field;
+      field.setAttribute('aria-invalid', 'true');
       const names = {
         supplier_id: '仕入先',
         invoice_number: 'INVOICE番号',
@@ -60,7 +74,7 @@ export function invoices(component, model, today, filterStates) {
     });
   }
   component.on($('invoiceForm'), 'submit', 'saveInvoice', async (e) => {
-    saveStatus('');
+    clearFieldError();
     try {
       let v = values(e.target);
       v.purchase_ids = [...chosenPurchases.ids()];
@@ -202,6 +216,7 @@ export function invoices(component, model, today, filterStates) {
       /\{(yyyy|yy|mm|dd|yymm|yymmdd|yyyymmdd|yyyymm)\}/g,
       (m, k) => tokens[k],
     );
+    clearCorrectedFieldError();
     msg((selected.length ? '最も早い仕入日 ' : 'INVOICE日付 ') + d + ' を基準に番号を作成しました');
   });
   function updateDifference(f, c) {

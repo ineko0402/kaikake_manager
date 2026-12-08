@@ -49,10 +49,11 @@ export function dashboard(component, model, today) {
       const b = view.create('button');
       b.textContent = label + ' ' + n + '件';
       component.on(b, 'click', 'openDashboardDetail', () =>
-        component.emit('navigate', { page: id, tab: 1, filter: f }),
+        component.emit('navigate', { page: id, tab: f === 'advance' ? 2 : 1, filter: f }),
       );
       $('dashLinks').append(b);
     }
+    view.render({ dashTasks: { hidden: !$('dashLinks').childElementCount } });
   }
 
   component.on($('dashMonth'), 'click', 'openCurrentTransfers', () => {

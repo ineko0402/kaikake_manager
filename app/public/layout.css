@@ -56,9 +56,6 @@ body {
 .workflow-path h3 {
   margin: var(--space-4) 0 var(--space-1);
 }
-#dashLinks:not(:empty) {
-  margin-top: var(--space-4);
-}
 
 /* INVOICE and searchable supplier control */
 .invoice-heading {
@@ -70,13 +67,17 @@ body {
 }
 
 .invoice-heading .tabs {
-  margin-block: 0 var(--space-1);
+  margin-block: 0 var(--space-3);
 }
 #invoiceSaveStatus,
 #allocSummary,
 #transferSelectionSummary {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+#invoiceForm [aria-invalid='true'] {
+  border-color: var(--color-error);
 }
 
 #invoiceForm :is(input, select, summary) {
@@ -200,7 +201,47 @@ body {
   background: var(--color-group);
 }
 .transfer-amount-input {
+  display: block;
   width: 115px;
+  max-width: 100%;
+  margin-bottom: 0;
+}
+
+#transferTable :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+#transferTable .column-sort {
+  white-space: normal;
+  text-align: start;
+}
+
+#transferReview {
+  padding: var(--space-2) var(--space-3);
+}
+
+#transferPaymentDate {
+  width: auto;
+  max-width: 100%;
+  margin-bottom: 0;
+}
+
+@media (max-width: 800px) {
+  #transferTable table {
+    table-layout: fixed;
+  }
+
+  #transferTable :is(th, td) {
+    padding-inline: var(--space-1);
+  }
+
+  #transferTable th:first-child {
+    width: 3em;
+  }
+
+  #transferTable th:last-child {
+    width: 27%;
+  }
 }
 #actualTotals {
   margin-block: var(--space-5);

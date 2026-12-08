@@ -128,7 +128,7 @@ export function transferTable(rows) {
     const total = items.reduce((n, x) => n + x.remaining_minor, 0);
     let html = `<tr class="transfer-group" data-currency="${esc(currency)}"><td><input type="checkbox" class="groupCheck" data-ids="${items.map((x) => x.id).join(',')}"></td><td data-sort-value="${esc(payee)}"><strong>${esc(payee)}</strong></td><td data-sort-value="${esc(bank)}">${esc(bank)}</td><td data-sort-value="${esc(currency)}">${esc(currency)}</td><td data-sort-value="${total}">${money(total, currency)}</td></tr>`;
     for (const i of items)
-      html += `<tr data-currency="${esc(i.currency)}"><td><input type="checkbox" class="transferCheck" data-id="${i.id}"></td><td data-sort-value="${esc(i.invoice_number)}">　${esc(i.invoice_number)}</td><td data-sort-value="${esc(i.supplier_name)}">${esc(i.supplier_name)}</td><td data-sort-value="${esc(i.due_date)}">${i.due_date || '未設定'}</td><td data-sort-value="${i.remaining_minor}">${money(i.remaining_minor, i.currency)} <input class="transferAmount compact transfer-amount-input" data-id="${i.id}" aria-label="${esc(i.invoice_number)}の送金額" placeholder="全額（変更可）"></td></tr>`;
+      html += `<tr data-currency="${esc(i.currency)}"><td><input type="checkbox" class="transferCheck" data-id="${i.id}"></td><td data-sort-value="${esc(i.invoice_number)}">${esc(i.invoice_number)}</td><td data-sort-value="${esc(i.supplier_name)}">${esc(i.supplier_name)}</td><td data-sort-value="${esc(i.due_date)}">${i.due_date || '未設定'}</td><td data-sort-value="${i.remaining_minor}">${money(i.remaining_minor, i.currency)} <input class="transferAmount compact transfer-amount-input" data-id="${i.id}" aria-label="${esc(i.invoice_number)}の送金額" placeholder="全額（変更可）"></td></tr>`;
     sections.push(html);
   }
   return table(

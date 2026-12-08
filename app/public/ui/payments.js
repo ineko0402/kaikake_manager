@@ -98,9 +98,19 @@ export function payments(component, model, today, filterStates) {
     },
   );
   function renderAdvanceTarget() {
-    const enabled = usesInvoice() && Boolean(findAdvance());
-    $('advanceInvoicePicker').hidden = !usesInvoice();
-    advanceInvoicePicker.input.disabled = !enabled;
+    const allocation = usesInvoice();
+    const advance = findAdvance();
+    $('advanceInvoicePicker').hidden = !allocation;
+    advanceInvoicePicker.input.disabled = !allocation || !advance;
+    for (const field of advanceForm.querySelectorAll('[data-advance-expense]')) {
+      field.hidden = allocation;
+      field.querySelector('input, select').disabled = allocation;
+    }
+    view.render({
+      advanceBalance: {
+        text: advance ? '未充当残高 ' + money(advance.remaining_minor, advance.currency) : '',
+      },
+    });
     advanceInvoicePicker.refresh();
   }
   component.on(advanceForm.elements.action, 'change', 'changeAdvanceAction', renderAdvanceTarget);

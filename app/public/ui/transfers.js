@@ -177,8 +177,10 @@ export function transfers(component, model, today) {
     transferTab = n;
     $('planPanel').hidden = n !== 0;
     $('actualPanel').hidden = n !== 1;
-    $('planTab').classList.toggle('active', n === 0);
-    $('actualTab').classList.toggle('active', n === 1);
+    for (const [index, id] of ['planTab', 'actualTab'].entries()) {
+      $(id).classList.toggle('active', index === n);
+      $(id).setAttribute('aria-pressed', String(index === n));
+    }
     if (load) {
       component.emit('tabChanged', 'transfers');
       return n === 0 ? loadTransfers() : loadActual();
