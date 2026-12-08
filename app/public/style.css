@@ -185,11 +185,22 @@ h3 {
   color: var(--color-error);
 }
 
-.action,
-.tabs button.active {
+.action {
   color: var(--color-surface);
   background: var(--color-primary);
   border-color: var(--color-primary);
+}
+
+.tabs button {
+  border-color: transparent;
+  background: transparent;
+}
+
+.tabs button.active {
+  color: var(--color-text);
+  background: var(--color-selected);
+  border-bottom-color: var(--color-primary);
+  box-shadow: inset 0 -1px var(--color-primary);
 }
 
 button {

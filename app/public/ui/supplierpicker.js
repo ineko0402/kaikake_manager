@@ -1,11 +1,16 @@
-export function supplierPicker(parent, container, getSuppliers) {
+export function recordPicker(
+  parent,
+  container,
+  getSuppliers,
+  { field, label, subject, decorate, optional = () => false },
+) {
   const component = parent.child(container.id, container);
   const view = component.view;
   const search = view.scope.querySelector('[role=combobox]');
   const options = view.scope.querySelector('[role=listbox]');
   const count = view.scope.querySelector('[role=status]');
-  const supplierId = view.scope.querySelector('[name=supplier_id]');
-  const supplierLabel = (supplier) => supplier.code + ' ' + supplier.name;
+  const supplierId = view.scope.querySelector('[name=' + field + ']');
+  const supplierLabel = label;
   const normalized = (value) => value.normalize('NFKC').trim().toLowerCase();
   const selectedSupplier = () => getSuppliers().find((row) => String(row.id) === supplierId.value);
   let activeOption = -1;
@@ -19,7 +24,9 @@ export function supplierPicker(parent, container, getSuppliers) {
   function setSupplierValidity() {
     const selected = selectedSupplier();
     search.setCustomValidity(
-      selected && search.value === supplierLabel(selected) ? '' : '仕入先を候補から選択してください',
+      optional() || (selected && search.value === supplierLabel(selected))
+        ? ''
+        : subject + 'を候補から選択してください',
     );
   }
   function selectSupplier(supplier) {
@@ -51,7 +58,8 @@ export function supplierPicker(parent, container, getSuppliers) {
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', String(String(supplier.id) === supplierId.value));
       option.tabIndex = -1;
-      option.textContent = supplierLabel(supplier);
+      if (decorate) decorate(option, supplier, view);
+      else option.textContent = supplierLabel(supplier);
       component.on(option, 'mousedown', 'keepSupplierFocus', (input) => input.preventDefault());
       component.on(option, 'click', 'chooseSupplier', () => selectSupplier(supplier));
       options.append(option);
@@ -116,4 +124,13 @@ export function supplierPicker(parent, container, getSuppliers) {
       setSupplierValidity();
     },
   };
+}
+
+export function supplierPicker(parent, container, getSuppliers, decorate) {
+  return recordPicker(parent, container, getSuppliers, {
+    field: 'supplier_id',
+    subject: '仕入先',
+    label: (row) => row.code + ' ' + row.name,
+    decorate,
+  });
 }
