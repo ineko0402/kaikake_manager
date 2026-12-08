@@ -10,7 +10,18 @@ export function invoices(component, model, today, filterStates) {
   const $ = (id) => view.find(id);
   const values = (form) => view.readForm(form);
   const form = $('invoiceForm');
-  const supplier = supplierPicker(component, $('invoiceSupplierPicker'), () => model.suppliers);
+  const supplier = supplierPicker(
+    component,
+    $('invoiceSupplierPicker'),
+    () => model.suppliers,
+    (option, row, view) => {
+      const code = view.create('span');
+      code.textContent = row.code;
+      code.classList.toggle('supplier-code-unlinked', Boolean(row.has_unlinked_purchases));
+      if (row.has_unlinked_purchases) code.title = '未紐付け仕入あり';
+      option.append(code, ' ' + row.name);
+    },
+  );
   const changeSupplier = () => {
     const supplier = model.suppliers.find((row) => row.id === Number(form.elements.supplier_id.value));
     if (
@@ -383,7 +394,19 @@ export function invoices(component, model, today, filterStates) {
   });
   function render() {
     supplier.refresh();
-    view.render({ invoiceTable: { html: invoiceTable(model.invoices) } });
+    const unlinkedSuppliers = new Set(
+      model.suppliers.filter((row) => row.has_unlinked_purchases).map((row) => row.id),
+    );
+    view.render({
+      invoiceTable: {
+        html: invoiceTable(
+          model.invoices.map((invoice) => ({
+            ...invoice,
+            has_unlinked_purchases: unlinkedSuppliers.has(invoice.supplier_id),
+          })),
+        ),
+      },
+    });
     for (const button of view.all('.linkInvoicePurchases')) {
       component.on(button, 'click', 'linkInvoicePurchases', () => openArrival(Number(button.dataset.id)));
     }

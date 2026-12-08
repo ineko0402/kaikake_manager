@@ -1,4 +1,4 @@
-// 買掛管理アプリ v0.5.5
+// 買掛管理アプリ v0.5.6
 'use strict';
 const http = require('node:http');
 const fs = require('node:fs');
@@ -64,14 +64,31 @@ function validate(input, id=null) {
 function send(res,code,data){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 function audit(id,action,before,after){db.prepare('INSERT INTO audit_log(entity_type,entity_id,action,before_json,after_json) VALUES (?,?,?,?,?)').run('supplier',id,action,before?JSON.stringify(before):null,after?JSON.stringify(after):null);}
 function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}}
+let shuttingDown=false;
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://localhost');
+  if(url.pathname==='/api/shutdown'){
+   if(req.method!=='POST')return send(res,405,{error:'許可されていない操作です'});
+   const origin=`http://127.0.0.1:${server.address().port}`;
+   if(req.headers.origin!==origin||req.headers['x-kaikake-shutdown']!=='confirmed')return send(res,403,{error:'アプリ画面から終了してください'});
+   if(shuttingDown)return send(res,409,{error:'アプリを終了しています'});
+   shuttingDown=true;
+   res.setHeader('Connection','close');
+   send(res,200,{ok:true});
+   server.close(error=>{
+    if(error){console.error(error);process.exitCode=1;}
+    db.close();
+    if(process.connected)process.disconnect();
+   });
+   return;
+  }
   if(url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/suppliers')){const result=await business(req,url,req.method==='GET'?null:await body(req));if(result!==null)return send(res,200,result);}
   if(url.pathname==='/api/suppliers'){
    if(req.method==='GET'){
     const q=(url.searchParams.get('q')||'').trim();
-    const rows=q?db.prepare('SELECT * FROM suppliers WHERE code LIKE ? OR name LIKE ? ORDER BY code').all(`%${q}%`,`%${q}%`):db.prepare('SELECT * FROM suppliers ORDER BY code').all();
+    const sql="SELECT s.*, EXISTS(SELECT 1 FROM purchases p WHERE p.supplier_id=s.id AND p.status='active' AND p.invoice_id IS NULL) has_unlinked_purchases FROM suppliers s";
+    const rows=q?db.prepare(sql+' WHERE code LIKE ? OR name LIKE ? ORDER BY code').all(`%${q}%`,`%${q}%`):db.prepare(sql+' ORDER BY code').all();
     return send(res,200,rows);
    }
    if(req.method==='POST'){
@@ -107,7 +124,7 @@ async function start(){
  }
  server.listen(PORT,'127.0.0.1',()=>{
   const port=server.address().port;
-  console.log(`買掛管理 v0.5.5: http://127.0.0.1:${port}`);
+  console.log(`買掛管理 v0.5.6: http://127.0.0.1:${port}`);
   process.send?.({port});
  });
 }

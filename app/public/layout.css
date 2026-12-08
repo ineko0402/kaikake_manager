@@ -453,3 +453,10 @@ body {
     display: none;
   }
 }
+
+.supplier-code-unlinked {
+  color: var(--color-primary);
+  background: var(--color-selected);
+  border-radius: var(--radius-control);
+  font-weight: 700;
+}

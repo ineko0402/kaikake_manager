@@ -235,6 +235,10 @@ try {
     await supplierSearch.fill('Ｔ００１ テスト商事');
     assert.equal(await page.locator('#invoiceSupplierCount').innerText(), '1件一致');
     assert.equal(await page.locator('#invoiceSupplierOptions [role=option]').count(), 1);
+    assert.equal(await page.locator('#invoiceSupplierOptions .supplier-code-unlinked').innerText(), 'T001');
+    await supplierSearch.fill('T004');
+    assert.equal(await page.locator('#invoiceSupplierOptions .supplier-code-unlinked').count(), 0);
+    await supplierSearch.fill('T001');
     await supplierSearch.press('ArrowDown');
     await supplierSearch.press('Enter');
     assert.equal(await supplierSearch.inputValue(), 'T001 テスト商事');
@@ -661,6 +665,43 @@ try {
     await page.locator('#confirmTransfers').click();
     await page.getByText(/送金確定: 1件/).waitFor();
     assert.equal((await api('invoices')).find((row) => row.id === flowInvoice.id).remaining_minor, 0);
+    const chargeTarget = await api('invoices', {
+      supplier_id: advanceInvoice.supplier_id,
+      invoice_number: 'CHECK-ADVANCE-TARGET',
+      invoice_date: '2026-11-15',
+      total: '100',
+      settlement_method: 'advance',
+      due_date: '2026-11-20',
+    });
+    await page.locator('[data-page="payments"]').click();
+    await page.getByRole('button', { name: '前払・差額調整' }).click();
+    const advanceSearch = page.locator('#advancePaymentSearch');
+    await advanceSearch.fill('T002');
+    await advanceSearch.press('Enter');
+    const advanceTargetSearch = page.locator('#advanceInvoiceSearch');
+    await advanceTargetSearch.fill('CHECK-ADVANCE-TARGET');
+    await advanceTargetSearch.press('Enter');
+    assert.equal(await page.locator('#advanceForm [name=invoice_id]').inputValue(), String(chargeTarget.id));
+    await page.locator('#advanceForm [name=amount]').fill('1');
+    await page.locator('#advanceForm [name=allocation_date]').fill('2026-11-16');
+    await page.getByRole('button', { name: '追加処理', exact: true }).click();
+    await page.getByText(/追加処理 #.*登録しました/).waitFor();
+    assert.equal((await api('invoices')).find((row) => row.id === chargeTarget.id).remaining_minor, 99);
+
+    await page.locator('[data-page="backup"]').click();
+    assert.equal(await page.locator('#backup > .panel').first().locator('#shutdownApp').isVisible(), true);
+    assert.equal((await fetch(base + '/api/shutdown', { method: 'POST' })).status, 403);
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page.locator('#shutdownApp').click();
+    assert.equal((await fetch(base + '/api/backups')).status, 200);
+    const shutdown = once(server, 'exit');
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('#shutdownApp').click();
+    await page
+      .locator('#shutdownStatus')
+      .getByText(/アプリを終了しました/)
+      .waitFor();
+    assert.deepEqual(await shutdown, [0, null]);
     assert.deepEqual(issues, []);
     console.log('Browser selection, filtering, remittance history and suppliers passed');
   }

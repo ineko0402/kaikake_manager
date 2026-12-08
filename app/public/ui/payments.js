@@ -1,5 +1,5 @@
 import { compareRows, markSort, tableSort } from './sorting.js';
-import { supplierPicker } from './supplierpicker.js';
+import { recordPicker, supplierPicker } from './supplierpicker.js';
 import { inPeriod, updatePeriodControls } from './filters.js';
 import { Selection } from './selection.js';
 import { api, post } from './api.js';
@@ -51,12 +51,74 @@ export function payments(component, model, today, filterStates) {
       msg(e.message, true);
     }
   });
+  const advanceForm = $('advanceForm');
+  const usesInvoice = () => advanceForm.elements.action.value === 'allocation';
+  const findAdvance = () =>
+    model.payments.find(
+      (row) =>
+        row.id === Number(advanceForm.elements.payment_id.value) &&
+        row.method === 'advance' &&
+        row.status === 'active' &&
+        row.remaining_minor > 0,
+    );
+  const advancePicker = recordPicker(
+    component,
+    $('advancePaymentPicker'),
+    () =>
+      model.payments.filter(
+        (row) => row.method === 'advance' && row.status === 'active' && row.remaining_minor > 0,
+      ),
+    {
+      field: 'payment_id',
+      subject: '前払決済',
+      label: (row) =>
+        `#${row.id} ${row.supplier_code} ${row.supplier_name} ${row.payment_date} ／ 未充当 ${money(row.remaining_minor, row.currency)}`,
+    },
+  );
+  const advanceInvoicePicker = recordPicker(
+    component,
+    $('advanceInvoicePicker'),
+    () => {
+      const advance = findAdvance();
+      return advance
+        ? model.invoices.filter(
+            (row) =>
+              row.supplier_id === advance.supplier_id &&
+              row.currency === advance.currency &&
+              row.remaining_minor > 0,
+          )
+        : [];
+    },
+    {
+      field: 'invoice_id',
+      subject: '充当先INVOICE',
+      optional: () => !usesInvoice(),
+      label: (row) =>
+        `${row.invoice_number} ${row.supplier_name} ／ 残高 ${money(row.remaining_minor, row.currency)}`,
+    },
+  );
+  function renderAdvanceTarget() {
+    const enabled = usesInvoice() && Boolean(findAdvance());
+    $('advanceInvoicePicker').hidden = !usesInvoice();
+    advanceInvoicePicker.input.disabled = !enabled;
+    advanceInvoicePicker.refresh();
+  }
+  component.on(advanceForm.elements.action, 'change', 'changeAdvanceAction', renderAdvanceTarget);
+  component.on(advanceForm.elements.payment_id, 'change', 'chooseAdvancePayment', () => {
+    advanceForm.elements.invoice_id.value = '';
+    advanceInvoicePicker.restoreSelection();
+    renderAdvanceTarget();
+  });
+  renderAdvanceTarget();
   component.on($('advanceForm'), 'submit', 'applyAdvance', async (e) => {
     try {
       let v = values(e.target);
       let d = v.action === 'expense' ? await post('/api/advance-uses', v) : await post('/api/allocations', v);
       msg('追加処理 #' + d.id + ' を登録しました');
       e.target.reset();
+      advancePicker.restoreSelection();
+      advanceInvoicePicker.restoreSelection();
+      renderAdvanceTarget();
       await refresh();
     } catch (e) {
       msg(e.message, true);
@@ -223,6 +285,8 @@ export function payments(component, model, today, filterStates) {
   }
   function render() {
     supplier.refresh();
+    advancePicker.refresh();
+    renderAdvanceTarget();
     renderAdjustments();
     view.render({ paymentTable: { html: paymentTable(model.payments) } });
     view.all('.cancelPayment').forEach((b) =>
