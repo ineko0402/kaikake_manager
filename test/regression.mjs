@@ -718,6 +718,32 @@ try {
     await page.getByText(/追加処理 #.*登録しました/).waitFor();
     assert.equal((await api('invoices')).find((row) => row.id === chargeTarget.id).remaining_minor, 99);
 
+    const preview = await browser.newPage();
+    const previewApiCalls = [];
+    preview.on('request', (request) => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname.startsWith('/api/')) previewApiCalls.push(pathname);
+    });
+    await preview.goto(base + '/ui-preview.html');
+    const specimen = preview.frameLocator('#previewFrame');
+    const previewStatus = preview.locator('#previewStatus');
+    await previewStatus.getByText(/950 px.*タブ.*主ボタン/).waitFor();
+    assert.equal(await specimen.locator('#invoiceNumber').inputValue(), 'DEMO-INV-202701-001');
+    await preview.locator('#previewState').selectOption('invalid');
+    await specimen.locator('#invoiceNumber[aria-invalid=true]').waitFor();
+    await specimen.getByText('INVOICE番号を入力してください').waitFor();
+    await preview.locator('#previewWidth').selectOption('640');
+    await previewStatus.getByText(/640 px/).waitFor();
+    await preview.locator('#previewScreen').selectOption('transfers');
+    await preview.locator('#previewState').selectOption('selected');
+    await specimen.locator('#transferReview').waitFor();
+    assert.equal(await specimen.locator('.transferCheck').first().isChecked(), true);
+    await previewStatus.getByText(/640 px.*画面内に収まっています.*主ボタン/).waitFor();
+    await preview.locator('#previewState').selectOption('empty');
+    await specimen.getByText('この月の送金予定はありません').waitFor();
+    assert.deepEqual(previewApiCalls, []);
+    await preview.close();
+
     await page.locator('[data-page="backup"]').click();
     assert.equal(await page.locator('#backup > .panel').first().locator('#shutdownApp').isVisible(), true);
     assert.equal((await fetch(base + '/api/shutdown', { method: 'POST' })).status, 403);
