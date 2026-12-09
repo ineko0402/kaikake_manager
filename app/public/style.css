@@ -191,6 +191,23 @@ h3 {
   border-color: var(--color-primary);
 }
 
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control-min-height);
+  padding-inline: var(--space-2);
+}
+
+.icon-button svg {
+  width: var(--space-5);
+  height: var(--space-5);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .tabs button {
   border-color: transparent;
   background: transparent;

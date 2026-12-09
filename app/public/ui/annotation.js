@@ -51,6 +51,21 @@ function redraw() {
   undo.disabled = !annotations.length;
 }
 
+function previewCrop(video) {
+  const frame = $('previewFrame');
+  const bounds = frame.getBoundingClientRect();
+  const stage = frame.parentElement;
+  const clip = stage.getBoundingClientRect();
+  const left = Math.max(0, bounds.left, clip.left);
+  const top = Math.max(0, bounds.top, clip.top);
+  const right = Math.min(innerWidth, bounds.right, clip.left + stage.clientWidth);
+  const bottom = Math.min(innerHeight, bounds.bottom, clip.top + stage.clientHeight);
+  if (right <= left || bottom <= top) throw Error('プレビューが画面内にありません。');
+  const scaleX = video.videoWidth / innerWidth;
+  const scaleY = video.videoHeight / innerHeight;
+  return [left * scaleX, top * scaleY, (right - left) * scaleX, (bottom - top) * scaleY];
+}
+
 capture.addEventListener('click', async () => {
   if (!navigator.mediaDevices?.getDisplayMedia) {
     status('captureStatus', 'スクショは対応ブラウザ（Edge または Chrome）でお試しください。');
@@ -72,13 +87,26 @@ capture.addEventListener('click', async () => {
       status('captureStatus', '共有する対象に、このブラウザタブを選んでください。');
       return;
     }
+    const frame = $('previewFrame');
+    const regionCapture = typeof track.cropTo === 'function' && typeof window.CropTarget?.fromElement === 'function';
+    if (regionCapture) {
+      try {
+        await track.cropTo(await window.CropTarget.fromElement(frame));
+      } catch {
+        status('captureStatus', '共有する対象に、このUIプレビューのタブを選んでください。');
+        return;
+      }
+    }
     const video = document.createElement('video');
     video.muted = true;
     video.srcObject = stream;
     await video.play();
-    original.width = video.videoWidth;
-    original.height = video.videoHeight;
-    original.getContext('2d').drawImage(video, 0, 0);
+    const crop = regionCapture
+      ? [0, 0, video.videoWidth, video.videoHeight]
+      : previewCrop(video);
+    original.width = Math.round(crop[2]);
+    original.height = Math.round(crop[3]);
+    original.getContext('2d').drawImage(video, ...crop, 0, 0, original.width, original.height);
     video.srcObject = null;
     filename = ['ui-preview', $('previewScreen').value, $('previewWidth').value + 'px', $('previewState').value].join('-') + '.png';
     annotations.length = 0;
@@ -90,7 +118,7 @@ capture.addEventListener('click', async () => {
   } catch (error) {
     status('captureStatus', error.name === 'NotAllowedError'
       ? 'スクショを撮るには、このタブの共有を許可してください。'
-      : 'スクショを撮れませんでした。もう一度お試しください。');
+      : 'スクショを撮れませんでした。プレビューを表示して、もう一度お試しください。');
   } finally {
     stream?.getTracks().forEach((track) => track.stop());
     capture.disabled = false;

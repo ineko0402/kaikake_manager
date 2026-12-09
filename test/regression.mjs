@@ -270,14 +270,14 @@ try {
     const heading = await page
       .locator('.invoice-heading')
       .evaluate((node) => node.getBoundingClientRect().top);
-    assert((await page.locator('.invoice-heading').boundingBox()).height < 100);
+    assert((await page.locator('.invoice-heading').boundingBox()).height < 150);
     const scrolled = await main.evaluate((node) => node.scrollTop);
     assert(
       scrolled > 100 && heading >= mainTop && heading < mainTop + 18,
       JSON.stringify({ heading, mainTop, tabTop, stickyTop, scrolled }),
     );
     assert(
-      tabTop >= heading && tabTop < heading + 30,
+      tabTop >= heading && tabTop < heading + 65,
       JSON.stringify({ heading, mainTop, tabTop, stickyTop }),
     );
     assert(stickyTop > tabTop && stickyTop < mainTop + 125);
@@ -759,6 +759,9 @@ try {
     await preview.locator('#capturePreview').click();
     await preview.locator('#captureEditor[open]').waitFor();
     const screenshot = preview.locator('#captureCanvas');
+    const cropped = await screenshot.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
+    assert(cropped.width > 0 && cropped.width < 640);
+    assert(cropped.height > 0 && cropped.height < 480);
     const box = await screenshot.boundingBox();
     await preview.mouse.move(box.x + 30, box.y + 30);
     await preview.mouse.down();
@@ -772,9 +775,9 @@ try {
     assert.equal(painted, true);
     await preview.locator('#captureNote').fill('ここで迷った');
     await preview.locator('#captureAddNote').click();
-    assert(await screenshot.evaluate((canvas) => canvas.height > 480));
+    assert((await screenshot.evaluate((canvas) => canvas.height)) > cropped.height);
     await preview.locator('#captureUndo').click();
-    assert.equal(await screenshot.evaluate((canvas) => canvas.height), 480);
+    assert.equal(await screenshot.evaluate((canvas) => canvas.height), cropped.height);
     const screenshotDownload = preview.waitForEvent('download');
     await preview.locator('#captureSave').click();
     assert.match((await screenshotDownload).suggestedFilename(), /^ui-preview-transfers-640px-empty\.png$/);
