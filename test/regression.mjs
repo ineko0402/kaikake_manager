@@ -555,6 +555,15 @@ try {
     await page.locator('#openFeedback').click();
     assert.equal(await page.locator('#feedbackForm [name=category]').inputValue(), '改善要望');
     await page.locator('#feedbackForm textarea').fill('Browser regression case');
+    const [openedPreview] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('link', { name: '開発プレビュー（別タブ）' }).click(),
+    ]);
+    await openedPreview.waitForURL('**/ui-preview.html');
+    await openedPreview.getByRole('heading', { name: '画面の表示確認' }).waitFor();
+    await openedPreview.close();
+    assert.equal(await page.locator('#feedbackDialog').isVisible(), true);
+    assert.equal(await page.locator('#feedbackForm textarea').inputValue(), 'Browser regression case');
     await page.locator('#feedbackForm button').click();
     await page.getByText('要望を保存しました').waitFor();
     await page.locator('#openFeedback').click();
