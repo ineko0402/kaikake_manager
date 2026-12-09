@@ -724,6 +724,21 @@ try {
       const pathname = new URL(request.url()).pathname;
       if (pathname.startsWith('/api/')) previewApiCalls.push(pathname);
     });
+    await preview.addInitScript(() => {
+      // Use a fixture video frame in headless Chromium. The native tab picker is interactive.
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const source = document.createElement('canvas');
+        source.width = 640;
+        source.height = 480;
+        const context = source.getContext('2d');
+        context.fillStyle = '#e5efff';
+        context.fillRect(0, 0, source.width, source.height);
+        const stream = source.captureStream();
+        context.fillRect(0, 0, source.width, source.height);
+        window.previewCaptureStream = stream;
+        return stream;
+      };
+    });
     await preview.goto(base + '/ui-preview.html');
     const specimen = preview.frameLocator('#previewFrame');
     const previewStatus = preview.locator('#previewStatus');
@@ -741,6 +756,29 @@ try {
     await previewStatus.getByText(/640 px.*画面内に収まっています.*主ボタン/).waitFor();
     await preview.locator('#previewState').selectOption('empty');
     await specimen.getByText('この月の送金予定はありません').waitFor();
+    await preview.locator('#capturePreview').click();
+    await preview.locator('#captureEditor[open]').waitFor();
+    const screenshot = preview.locator('#captureCanvas');
+    const box = await screenshot.boundingBox();
+    await preview.mouse.move(box.x + 30, box.y + 30);
+    await preview.mouse.down();
+    await preview.mouse.move(box.x + 100, box.y + 60, { steps: 5 });
+    await preview.mouse.up();
+    assert.equal(await preview.locator('#captureUndo').isEnabled(), true);
+    const painted = await screenshot.evaluate((canvas) => {
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels.some((byte, index) => index % 4 === 0 && byte === 180 && pixels[index + 1] === 35);
+    });
+    assert.equal(painted, true);
+    await preview.locator('#captureNote').fill('ここで迷った');
+    await preview.locator('#captureAddNote').click();
+    assert(await screenshot.evaluate((canvas) => canvas.height > 480));
+    await preview.locator('#captureUndo').click();
+    assert.equal(await screenshot.evaluate((canvas) => canvas.height), 480);
+    const screenshotDownload = preview.waitForEvent('download');
+    await preview.locator('#captureSave').click();
+    assert.match((await screenshotDownload).suggestedFilename(), /^ui-preview-transfers-640px-empty\.png$/);
+    assert.equal(await preview.evaluate(() => window.previewCaptureStream.getTracks()[0].readyState), 'ended');
     assert.deepEqual(previewApiCalls, []);
     await preview.close();
 

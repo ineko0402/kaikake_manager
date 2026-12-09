@@ -124,6 +124,7 @@ async function start() {
     resize();
     changeScreen();
     frame.hidden = false;
+    document.getElementById('capturePreview').disabled = false;
   } catch (error) {
     status.textContent = 'プレビューを表示できません。' + error.message;
   }
