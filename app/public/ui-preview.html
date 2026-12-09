@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>買掛管理 UIプレビュー</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body { min-height: 100vh; }
+    .preview-shell { max-width: 1440px; margin-inline: auto; }
+    .preview-controls { align-items: end; }
+    .preview-controls select { display: block; margin: var(--space-1) 0 0; }
+    .preview-status { margin-block: var(--space-3); }
+    .preview-stage { overflow: auto; }
+    #captureEditor {
+      width: min(1050px, 94vw);
+      max-width: none;
+      max-height: 90vh;
+      overflow: auto;
+    }
+    #captureEditor input { width: auto; margin-bottom: 0; }
+    #captureCanvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin-top: var(--space-3);
+      border: 1px solid var(--color-control-border);
+      cursor: crosshair;
+      touch-action: none;
+    }
+    iframe {
+      display: block;
+      height: 720px;
+      border: 1px solid var(--color-control-border);
+      border-radius: var(--radius-panel);
+    }
+  </style>
+  <script type="module" src="/ui/preview.js"></script>
+  <script type="module" src="/ui/annotation.js"></script>
+</head>
+<body>
+  <header><strong>買掛管理 UIプレビュー</strong></header>
+  <main class="preview-shell">
+    <h1>画面の表示確認</h1>
+    <p class="hint">架空データで、本番と同じ画面構成とスタイルを確認できます。</p>
+    <div class="toolbar preview-controls">
+      <label>画面
+        <select id="previewScreen">
+          <option value="invoices">INVOICE登録</option>
+          <option value="transfers">送金予定</option>
+        </select>
+      </label>
+      <label>画面幅
+        <select id="previewWidth">
+          <option value="640">640 px</option>
+          <option value="950" selected>950 px</option>
+          <option value="1280">1280 px</option>
+        </select>
+      </label>
+      <label>表示状態 <select id="previewState"></select></label>
+      <button type="button" id="capturePreview" disabled>スクショを撮る</button>
+    </div>
+    <p id="previewStatus" class="hint preview-status" role="status">プレビューを読み込み中…</p>
+    <p id="captureStatus" class="hint" role="status" hidden></p>
+    <div class="preview-stage" role="region" aria-label="画面プレビュー" tabindex="0">
+      <iframe id="previewFrame" title="架空データの買掛管理画面" sandbox="allow-same-origin" hidden></iframe>
+    </div>
+  </main>
+  <dialog id="captureEditor" aria-labelledby="captureTitle">
+    <h2 id="captureTitle">スクショに書き込む</h2>
+    <p class="hint">ドラッグで線を引けます。メモを入力して「画像に追加」を押すと、画像の下に添えられます。</p>
+    <div class="toolbar">
+      <input id="captureNote" type="text" aria-label="画像に添えるメモ" placeholder="ここで迷った、など" maxlength="100">
+      <button type="button" id="captureAddNote">画像に追加</button>
+    </div>
+    <div class="toolbar">
+      <button type="button" id="captureUndo" disabled>ひとつ戻す</button>
+      <button type="button" class="action" id="captureSave">PNGを保存</button>
+      <button type="button" id="captureClose">閉じる</button>
+    </div>
+    <p id="captureEditorStatus" class="hint" role="status" hidden></p>
+    <canvas id="captureCanvas" aria-label="スクショの書き込み領域"></canvas>
+  </dialog>
+</body>
+</html>

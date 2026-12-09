@@ -77,7 +77,7 @@ export function supplier(component, model) {
       component.on(b, 'click', 'editSupplier', () => {
         if (confirmDiscard()) {
           fill(r);
-          view.scope.querySelector('.editor').style.display = '';
+          supplierTab(activeTab);
         }
       });
       $('list').append(b);
@@ -166,7 +166,8 @@ export function supplier(component, model) {
   function supplierTab(n) {
     activeTab = n;
     view.scope.querySelector('.listpanel').style.display = n ? '' : 'none';
-    view.scope.querySelector('.editor').style.display = n && selectedId === null ? 'none' : '';
+    $('supplierSaveActions').hidden = Boolean(n && selectedId === null);
+    view.scope.querySelector('.editor').hidden = $('supplierSaveActions').hidden;
     view.scope.querySelector('.content').classList.toggle('registration', n === 0);
     [...tabs.children].forEach((button, index) => {
       button.classList.toggle('active', index === n);

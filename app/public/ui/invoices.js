@@ -101,6 +101,7 @@ export function invoices(component, model, today, filterStates) {
   });
   component.on($('closeInvoiceEdit'), 'click', 'closeInvoiceEdit', () => {
     $('invoiceEditPanel').hidden = true;
+    $('invoiceEditActions').hidden = true;
   });
   component.on($('invoiceEditForm'), 'submit', 'saveInvoiceEdit', async (e) => {
     try {
@@ -121,6 +122,7 @@ export function invoices(component, model, today, filterStates) {
       }
       msg('INVOICEを更新しました');
       $('invoiceEditPanel').hidden = true;
+      $('invoiceEditActions').hidden = true;
       await refresh();
     } catch (e) {
       msg(e.message, true);
@@ -451,6 +453,7 @@ export function invoices(component, model, today, filterStates) {
           !!i.due_override_reason ||
           i.usage_class !== 'purchase';
         $('invoiceEditPanel').hidden = false;
+        $('invoiceEditActions').hidden = false;
         updateDifference(f, i.currency);
         $('invoiceEditPanel').scrollIntoView({ behavior: 'smooth' });
       }),

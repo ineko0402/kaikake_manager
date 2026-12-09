@@ -19,7 +19,11 @@ body {
 }
 
 .layout > main {
+  --page-heading-height: 112px;
   scrollbar-gutter: stable;
+  padding-block-start: 0;
+  scroll-padding-top: var(--page-heading-height);
+  border-inline-start: 1px solid var(--color-border);
 }
 
 /* Workflow and dashboard */
@@ -57,18 +61,33 @@ body {
   margin: var(--space-4) 0 var(--space-1);
 }
 
-/* INVOICE and searchable supplier control */
-.invoice-heading {
+/* Keep the heading and tabs above the scrolling work area. */
+.layout > main:has(.page.active .page-actions:not([hidden])) {
+  --page-heading-height: 150px;
+}
+
+.page-heading {
   position: sticky;
   top: 0;
   z-index: 3;
-  padding-block: var(--space-1) var(--space-2);
+  padding-block: var(--space-4) var(--space-3);
   background: var(--color-canvas);
+  border-bottom: 1px solid var(--color-border);
 }
 
-.invoice-heading .tabs {
-  margin-block: 0 var(--space-3);
+.page-heading .tabs {
+  margin-block: var(--space-2) 0;
 }
+
+.page-actions {
+  margin-top: var(--space-2);
+}
+
+.page .scroll:not(dialog .scroll) {
+  max-height: none;
+}
+
+/* INVOICE and searchable supplier control */
 #invoiceSaveStatus,
 #allocSummary,
 #transferSelectionSummary {
@@ -80,9 +99,6 @@ body {
   border-color: var(--color-error);
 }
 
-#invoiceForm :is(input, select, summary) {
-  scroll-margin-top: 108px;
-}
 .invoice-number input {
   margin: 0;
 }
@@ -107,7 +123,7 @@ body {
 .invoice-purchase-shortcut {
   margin-block: var(--space-3);
 }
-:is(#purchaseChoices, #invoiceArrivalChoices) {
+#invoiceArrivalChoices {
   max-height: 32vh;
 }
 #invoiceArrivalDialog {
@@ -161,15 +177,6 @@ body {
 }
 .payment-allocation .hint {
   margin-top: 0;
-}
-
-#allocationChoices {
-  max-height: clamp(155px, 31vh, 360px);
-}
-#allocationChoices th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
 }
 
 .operation-bar {
@@ -301,11 +308,11 @@ body {
   margin-bottom: var(--space-4);
 }
 
-#message {
+.save-message {
   color: var(--color-success);
   font-size: var(--font-size-small);
 }
-#message.error {
+.save-message.error {
   color: var(--color-error);
 }
 #supplier .fields {
@@ -362,6 +369,12 @@ body {
 }
 
 /* Feedback and monthly worksheet */
+.feedback-preview-link {
+  padding: var(--space-2);
+  color: var(--color-primary);
+  font-size: var(--font-size-ui);
+}
+
 .feedback-toolbar,
 .voucher-month {
   margin-bottom: var(--space-4);

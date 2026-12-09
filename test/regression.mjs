@@ -231,6 +231,8 @@ try {
     const invoiceSearch = await page.locator('#invoiceSupplierSearch').boundingBox();
     assert(saveInvoice.y < invoiceSearch.y);
     assert.equal(await page.locator('#saveInvoice').getAttribute('form'), 'invoiceForm');
+    assert.equal(saveInvoice.width, saveInvoice.height);
+    assert.equal(await page.locator('#saveInvoice use').getAttribute('href'), '#icon-save');
     assert.equal(
       await page.locator('#applyInvoiceTemplate').getAttribute('aria-label'),
       '仕入先の番号テンプレートを適用',
@@ -270,14 +272,14 @@ try {
     const heading = await page
       .locator('.invoice-heading')
       .evaluate((node) => node.getBoundingClientRect().top);
-    assert((await page.locator('.invoice-heading').boundingBox()).height < 100);
+    assert((await page.locator('.invoice-heading').boundingBox()).height < 150);
     const scrolled = await main.evaluate((node) => node.scrollTop);
     assert(
       scrolled > 100 && heading >= mainTop && heading < mainTop + 18,
       JSON.stringify({ heading, mainTop, tabTop, stickyTop, scrolled }),
     );
     assert(
-      tabTop >= heading && tabTop < heading + 30,
+      tabTop >= heading && tabTop < heading + 65,
       JSON.stringify({ heading, mainTop, tabTop, stickyTop }),
     );
     assert(stickyTop > tabTop && stickyTop < mainTop + 125);
@@ -555,7 +557,16 @@ try {
     await page.locator('#openFeedback').click();
     assert.equal(await page.locator('#feedbackForm [name=category]').inputValue(), '改善要望');
     await page.locator('#feedbackForm textarea').fill('Browser regression case');
-    await page.locator('#feedbackForm button').click();
+    const [openedPreview] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('link', { name: '開発プレビュー（別タブ）' }).click(),
+    ]);
+    await openedPreview.waitForURL('**/ui-preview.html');
+    await openedPreview.getByRole('heading', { name: '画面の表示確認' }).waitFor();
+    await openedPreview.close();
+    assert.equal(await page.locator('#feedbackDialog').isVisible(), true);
+    assert.equal(await page.locator('#feedbackForm textarea').inputValue(), 'Browser regression case');
+    await page.getByRole('button', { name: '要望を保存' }).click();
     await page.getByText('要望を保存しました').waitFor();
     await page.locator('#openFeedback').click();
     await page.locator('#feedbackHistory').click();
@@ -717,6 +728,73 @@ try {
     await page.getByRole('button', { name: '追加処理', exact: true }).click();
     await page.getByText(/追加処理 #.*登録しました/).waitFor();
     assert.equal((await api('invoices')).find((row) => row.id === chargeTarget.id).remaining_minor, 99);
+
+    const preview = await browser.newPage();
+    const previewApiCalls = [];
+    preview.on('request', (request) => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname.startsWith('/api/')) previewApiCalls.push(pathname);
+    });
+    await preview.addInitScript(() => {
+      // Use a fixture video frame in headless Chromium. The native tab picker is interactive.
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const source = document.createElement('canvas');
+        source.width = 640;
+        source.height = 480;
+        const context = source.getContext('2d');
+        context.fillStyle = '#e5efff';
+        context.fillRect(0, 0, source.width, source.height);
+        const stream = source.captureStream();
+        context.fillRect(0, 0, source.width, source.height);
+        window.previewCaptureStream = stream;
+        return stream;
+      };
+    });
+    await preview.goto(base + '/ui-preview.html');
+    const specimen = preview.frameLocator('#previewFrame');
+    const previewStatus = preview.locator('#previewStatus');
+    await previewStatus.getByText(/950 px.*タブ.*主ボタン/).waitFor();
+    assert.equal(await specimen.locator('#invoiceNumber').inputValue(), 'DEMO-INV-202701-001');
+    await preview.locator('#previewState').selectOption('invalid');
+    await specimen.locator('#invoiceNumber[aria-invalid=true]').waitFor();
+    await specimen.getByText('INVOICE番号を入力してください').waitFor();
+    await preview.locator('#previewWidth').selectOption('640');
+    await previewStatus.getByText(/640 px/).waitFor();
+    await preview.locator('#previewScreen').selectOption('transfers');
+    await preview.locator('#previewState').selectOption('selected');
+    await specimen.locator('#transferReview').waitFor();
+    assert.equal(await specimen.locator('.transferCheck').first().isChecked(), true);
+    await previewStatus.getByText(/640 px.*画面内に収まっています.*主ボタン/).waitFor();
+    await preview.locator('#previewState').selectOption('empty');
+    await specimen.getByText('この月の送金予定はありません').waitFor();
+    await preview.locator('#capturePreview').click();
+    await preview.locator('#captureEditor[open]').waitFor();
+    const screenshot = preview.locator('#captureCanvas');
+    const cropped = await screenshot.evaluate((canvas) => ({ width: canvas.width, height: canvas.height }));
+    assert(cropped.width > 0 && cropped.width < 640);
+    assert(cropped.height > 0 && cropped.height < 480);
+    const box = await screenshot.boundingBox();
+    await preview.mouse.move(box.x + 30, box.y + 30);
+    await preview.mouse.down();
+    await preview.mouse.move(box.x + 100, box.y + 60, { steps: 5 });
+    await preview.mouse.up();
+    assert.equal(await preview.locator('#captureUndo').isEnabled(), true);
+    const painted = await screenshot.evaluate((canvas) => {
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels.some((byte, index) => index % 4 === 0 && byte === 180 && pixels[index + 1] === 35);
+    });
+    assert.equal(painted, true);
+    await preview.locator('#captureNote').fill('ここで迷った');
+    await preview.locator('#captureAddNote').click();
+    assert((await screenshot.evaluate((canvas) => canvas.height)) > cropped.height);
+    await preview.locator('#captureUndo').click();
+    assert.equal(await screenshot.evaluate((canvas) => canvas.height), cropped.height);
+    const screenshotDownload = preview.waitForEvent('download');
+    await preview.locator('#captureSave').click();
+    assert.match((await screenshotDownload).suggestedFilename(), /^ui-preview-transfers-640px-empty\.png$/);
+    assert.equal(await preview.evaluate(() => window.previewCaptureStream.getTracks()[0].readyState), 'ended');
+    assert.deepEqual(previewApiCalls, []);
+    await preview.close();
 
     await page.locator('[data-page="backup"]').click();
     assert.equal(await page.locator('#backup > .panel').first().locator('#shutdownApp').isVisible(), true);
