@@ -42,6 +42,7 @@
   --space-7: 24px;
   --radius-control: 6px;
   --radius-panel: 9px;
+  --radius-round: 50%;
   --control-min-height: 36px;
   --control-line-height: 20px;
 
@@ -196,6 +197,15 @@ h3 {
   place-items: center;
   min-width: var(--control-min-height);
   padding-inline: var(--space-2);
+}
+
+.icon-definitions {
+  position: absolute;
+}
+
+.floating-action {
+  width: var(--control-min-height);
+  border-radius: var(--radius-round);
 }
 
 .icon-button svg {

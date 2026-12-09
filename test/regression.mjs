@@ -231,6 +231,8 @@ try {
     const invoiceSearch = await page.locator('#invoiceSupplierSearch').boundingBox();
     assert(saveInvoice.y < invoiceSearch.y);
     assert.equal(await page.locator('#saveInvoice').getAttribute('form'), 'invoiceForm');
+    assert.equal(saveInvoice.width, saveInvoice.height);
+    assert.equal(await page.locator('#saveInvoice use').getAttribute('href'), '#icon-save');
     assert.equal(
       await page.locator('#applyInvoiceTemplate').getAttribute('aria-label'),
       '仕入先の番号テンプレートを適用',
@@ -564,7 +566,7 @@ try {
     await openedPreview.close();
     assert.equal(await page.locator('#feedbackDialog').isVisible(), true);
     assert.equal(await page.locator('#feedbackForm textarea').inputValue(), 'Browser regression case');
-    await page.locator('#feedbackForm button').click();
+    await page.getByRole('button', { name: '要望を保存' }).click();
     await page.getByText('要望を保存しました').waitFor();
     await page.locator('#openFeedback').click();
     await page.locator('#feedbackHistory').click();

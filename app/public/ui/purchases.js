@@ -23,6 +23,7 @@ export function purchases(component, model, today) {
   });
   component.on($('closePurchaseEdit'), 'click', 'closePurchaseEdit', () => {
     $('purchaseEditPanel').hidden = true;
+    $('purchaseEditActions').hidden = true;
   });
   component.on($('purchaseEditForm'), 'submit', 'savePurchaseEdit', async (e) => {
     try {
@@ -33,6 +34,7 @@ export function purchases(component, model, today) {
         body: JSON.stringify(v),
       });
       $('purchaseEditPanel').hidden = true;
+      $('purchaseEditActions').hidden = true;
       await refresh();
       msg('仕入明細を更新しました');
     } catch (err) {
@@ -49,6 +51,7 @@ export function purchases(component, model, today) {
         for (const k of ['id', 'order_number', 'purchase_date', 'amount_jpy']) f.elements[k].value = p[k];
         f.elements.reason.value = '';
         $('purchaseEditPanel').hidden = false;
+        $('purchaseEditActions').hidden = false;
         $('purchaseEditPanel').scrollIntoView({ behavior: 'smooth' });
       }),
     );

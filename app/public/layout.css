@@ -62,7 +62,7 @@ body {
 }
 
 /* Keep the heading and tabs above the scrolling work area. */
-.layout > main:has(#invoices.active) {
+.layout > main:has(.page.active .page-actions:not([hidden])) {
   --page-heading-height: 150px;
 }
 
@@ -79,7 +79,7 @@ body {
   margin-block: var(--space-2) 0;
 }
 
-.invoice-savebar {
+.page-actions {
   margin-top: var(--space-2);
 }
 
@@ -308,11 +308,11 @@ body {
   margin-bottom: var(--space-4);
 }
 
-#message {
+.save-message {
   color: var(--color-success);
   font-size: var(--font-size-small);
 }
-#message.error {
+.save-message.error {
   color: var(--color-error);
 }
 #supplier .fields {
