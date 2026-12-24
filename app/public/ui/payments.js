@@ -33,6 +33,7 @@ export function payments(component, model, today, filterStates) {
             '',
             `${payee?.name ?? ''} ／ ${method} ／ ${v.payment_date}`,
             `決済総額 ${v.amount} ${v.currency}`,
+            ...(v.advance_jpy ? ['前払金 ' + v.advance_jpy + ' 円'] : []),
             '',
             `充当先 ${lines.length}件`,
             ...lines,
@@ -43,6 +44,7 @@ export function payments(component, model, today, filterStates) {
       let d = await post('/api/payments', v);
       msg('決済 #' + d.id + ' を登録しました');
       allocationSelected.clear();
+      $('onlyAlloc').checked = false;
       e.target.reset();
       supplier.restoreSelection();
       e.target.elements.payment_date.value = today;
@@ -158,6 +160,7 @@ export function payments(component, model, today, filterStates) {
       }
       allocationSelected.clear();
       $('onlyAlloc').checked = false;
+      form.elements.advance_jpy.value = '';
       $('paymentForm').elements.amount.value = '';
       renderAllocationChoices();
     });
@@ -169,6 +172,10 @@ export function payments(component, model, today, filterStates) {
       c = f.elements.currency.value,
       sid = Number(f.elements.supplier_id.value),
       only = $('onlyAlloc').checked;
+    const showYen = f.elements.method.value === 'advance' && c !== 'JPY';
+    $('advanceYenField').hidden = !showYen;
+    f.elements.advance_jpy.disabled = !showYen;
+    if (!showYen) f.elements.advance_jpy.value = '';
     view.render({
       paymentAllocation: { hidden: !sid },
       paymentStartHint: { hidden: Boolean(sid) },
@@ -299,6 +306,16 @@ export function payments(component, model, today, filterStates) {
     renderAdvanceTarget();
     renderAdjustments();
     view.render({ paymentTable: { html: paymentTable(model.payments) } });
+    for (const button of view.all('.editYen')) {
+      component.on(button, 'click', 'editAdvanceYen', async () => {
+        const p = model.payments.find(row => row.id === Number(button.dataset.id));
+        const value = view.prompt(`${p.supplier_name}　${p.payment_date}　${money(p.amount_minor,p.currency)}\n前払金（円）を入力してください`, p.advance_jpy ?? '');
+        if (!value?.trim() || !view.confirm('前払金を ' + value + ' 円で保存しますか？')) return;
+        await post('/api/payments/' + p.id + '/advance-yen', {advance_jpy:value});
+        await refresh();
+        msg('前払円額を保存しました');
+      });
+    }
     view.all('.cancelPayment').forEach((b) =>
       component.on(b, 'click', 'cancelPayment', async () => {
         const reason = view.prompt('取消理由を入力してください');
@@ -317,6 +334,29 @@ export function payments(component, model, today, filterStates) {
   return {
     render,
     filter: renderAllocationChoices,
+    prepare(i) {
+      const form = $('paymentForm');
+      const f = form.elements;
+      if (!Array.from(f.currency.options).some(option => option.value === i.currency)) {
+        msg('この通貨は個別決済に対応していません', true);
+        return false;
+      }
+      if ((allocationSelected.size || f.advance_jpy.value || f.amount.value || f.note.value || f.supplier_id.value) &&
+          !view.confirm('入力中の決済を破棄し、この書類の決済に切り替えますか？')) return false;
+      form.reset();
+      f.supplier_id.value = i.supplier_id;
+      supplier.restoreSelection();
+      f.method.value = i.settlement_method;
+      f.payment_date.value = today;
+      f.currency.value = i.currency;
+      f.usage_class.value = i.usage_class;
+      f.amount.value = minorText(i.remaining_minor, i.currency);
+      allocationSelected.clear();
+      allocationSelected.set(i.id, f.amount.value);
+      $('onlyAlloc').checked = true;
+      renderAllocationChoices();
+      return true;
+    },
     setMethod(method) {
       $('paymentForm').elements.method.value = method;
       renderAllocationChoices();

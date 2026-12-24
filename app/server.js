@@ -1,4 +1,4 @@
-// 買掛管理アプリ v0.5.6
+// 買掛管理アプリ v0.5.11
 'use strict';
 const http = require('node:http');
 const fs = require('node:fs');
@@ -8,6 +8,12 @@ const ROOT = __dirname;
 const DATA = path.join(ROOT, 'data');
 fs.mkdirSync(DATA, {recursive:true});
 const db = new DatabaseSync(path.join(DATA,'kaikake.db'));
+const oldPayments = db.prepare('PRAGMA table_info(payments)').all();
+if (oldPayments.length && !oldPayments.some(col => col.name === 'advance_jpy')) {
+ const folder = path.join(ROOT,'backup');
+ fs.mkdirSync(folder,{recursive:true});
+ db.prepare('VACUUM INTO ?').run(path.join(folder,'kaikake_before_511_'+Date.now()+'.db'));
+}
 db.exec(fs.readFileSync(path.join(ROOT,'schema.sql'),'utf8'));
 db.exec('PRAGMA foreign_keys=OFF');
 db.exec('BEGIN IMMEDIATE');
@@ -30,8 +36,10 @@ try {
  }
  for(const k of ['message_format','message_prefix','message_separator','message_suffix']) if(!db.prepare('PRAGMA table_info(suppliers)').all().some(x=>x.name===k)) db.exec('ALTER TABLE suppliers ADD COLUMN '+k+' TEXT');
  if(!db.prepare('PRAGMA table_info(payments)').all().some(x=>x.name==='remittance_message')) db.exec('ALTER TABLE payments ADD COLUMN remittance_message TEXT');
+ if(!db.prepare('PRAGMA table_info(payments)').all().some(x=>x.name==='advance_jpy'))
+  db.exec('ALTER TABLE payments ADD COLUMN advance_jpy INTEGER CHECK(advance_jpy > 0)');
  if(db.prepare('PRAGMA foreign_key_check').all().length)throw Error('DB foreign key check failed');
- db.exec('INSERT OR IGNORE INTO schema_migrations(version) VALUES (400),(401),(403),(404),(408)');
+ db.exec('INSERT OR IGNORE INTO schema_migrations(version) VALUES (400),(401),(403),(404),(408),(511)');
  db.exec('COMMIT');
 } catch(e){db.exec('ROLLBACK');throw e;}
 db.exec('PRAGMA foreign_keys=ON');
@@ -124,7 +132,7 @@ async function start(){
  }
  server.listen(PORT,'127.0.0.1',()=>{
   const port=server.address().port;
-  console.log(`買掛管理 v0.5.6: http://127.0.0.1:${port}`);
+  console.log(`買掛管理 v0.5.11: http://127.0.0.1:${port}`);
   process.send?.({port});
  });
 }

@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS payments (
   payment_date TEXT NOT NULL CHECK(payment_date GLOB '????-??-??'),
   currency TEXT NOT NULL CHECK(length(currency)=3 AND currency=upper(currency)),
   amount_minor INTEGER NOT NULL CHECK(amount_minor >= 0),
+  advance_jpy INTEGER CHECK(advance_jpy > 0),
   payee_name_snapshot TEXT,
   bank_beneficiary_code_snapshot TEXT,
   usage_class TEXT NOT NULL DEFAULT 'undetermined' CHECK(usage_class IN ('purchase','non_purchase','freight','undetermined')),

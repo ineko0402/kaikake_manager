@@ -25,6 +25,11 @@ try {
   execFileSync(process.execPath, [join(instance, 'restore-db.js'), 'kaikake_test.db']);
   execFileSync(process.execPath, [join(instance, 'backup-db.js')]);
 
+  if (!process.env.KAIKAKE_FIXTURE) {
+    const old = new DatabaseSync(join(instance,'data','kaikake.db'));
+    old.exec('ALTER TABLE payments DROP COLUMN advance_jpy; DELETE FROM schema_migrations WHERE version=511');
+    old.close();
+  }
   server = spawn(process.execPath, [join(instance, 'server.js')], {
     env: { ...process.env, PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
@@ -46,6 +51,7 @@ try {
     assert(response.ok, JSON.stringify(result));
     return result;
   }
+  if (!process.env.KAIKAKE_FIXTURE) assert((await api('backups')).some(name => name.startsWith('kaikake_before_511_')));
   const suppliers = await api('suppliers');
   assert.equal(suppliers.length, 4);
   const purchases = await api('purchases');
@@ -145,7 +151,7 @@ try {
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    assert.equal(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version, 408);
+    assert.equal(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version, 511);
   } finally {
     db.close();
   }
@@ -170,6 +176,10 @@ try {
         /^(ascending|descending)$/,
       );
     }
+    await page.locator('#invoices.active #invoiceTable tbody tr').first().waitFor();
+    await page.locator('#stageButtons [data-stage=waiting]').click();
+    await page.locator('#stageButtons [data-stage=""]').click();
+    await page.locator('[data-page="dashboard"]').click();
     await page.locator('#dashboard summary').click();
     await sortColumn('#dashboardTable', 'remaining_minor');
 
@@ -180,6 +190,21 @@ try {
     await page.getByRole('button', { name: '仕入明細', exact: true }).click();
     const purchaseGrid = page.locator('#purchaseTable');
     await purchaseGrid.locator('th[aria-sort=descending] [data-sort-key=purchase_date]').waitFor();
+    async function assertFloating(button) {
+      const position = () => button.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return [getComputedStyle(el).position, r.width, r.height, innerWidth - r.right, innerHeight - r.bottom];
+      });
+      const before = await position();
+      assert.deepEqual(before.slice(0, 3), ['fixed', 56, 56]);
+      assert(before[3] > 0 && before[3] <= 40 && before[4] > 0 && before[4] <= 40);
+      await page.locator('main').evaluate(el => el.scrollTop = el.scrollHeight);
+      assert.deepEqual(await position(), before);
+      await page.locator('main').evaluate(el => el.scrollTop = 0);
+    }
+    await purchaseGrid.locator('.editPurchase').first().click();
+    await assertFloating(page.locator('#purchaseEditActions button'));
+    await page.locator('#purchaseEditPanel').getByText('閉じる').click();
     const amountHeader = purchaseGrid.locator('[data-sort-key=amount_jpy]');
     const readAmounts = () =>
       purchaseGrid
@@ -199,6 +224,7 @@ try {
     await purchaseFilters.getByRole('button', { name: '解除', exact: true }).click();
     await purchaseGrid.locator('th[aria-sort=descending] [data-sort-key=purchase_date]').waitFor();
     await page.locator('[data-page="invoices"]').click();
+    await page.locator('#invoices .tabs button').first().click();
     const purchaseDetails = page.locator('#invoicePurchaseDetails');
     for (const width of [950, 960, 640, 390]) {
       await page.setViewportSize({ width, height: 720 });
@@ -325,22 +351,29 @@ try {
     assert.match(await sheet.innerText(), /TEST-RETURN-USED/);
     assert.match(await sheet.innerText(), /80\.00 USD/);
     assert.match(await sheet.innerText(), /2026年11月　決済 3件/);
+    const detail = page.locator('#voucherDetail');
+    assert.equal(await detail.isChecked(), false);
+    assert.doesNotMatch(await sheet.innerText(), /参考 150|分割決済/);
+    assert.equal(await sheet.locator('th').count(), 6);
+    assert.equal(await sheet.locator('th').nth(1).locator('button').getAttribute('data-sort-key'), 'supplier_code');
+    await detail.check();
     assert.match(await sheet.innerText(), /参考 150 円 \/ USD/);
     assert.equal(await sheet.locator('table').first().locator('tbody tr').count(), 3);
     const ledger = sheet.locator('table').first();
     await sortColumn('#voucherSheet', 'purchase_jpy');
     assert.deepEqual(
       (await ledger.locator('th button').allTextContents())
-        .slice(3, 5)
+        .slice(4, 6)
         .map((label) => label.replace(/ [↕↑↓]$/, '')),
       ['決済額', '仕入額（円）'],
     );
     const transferRow = ledger.locator('tbody tr').filter({ hasText: 'TEST-PARTIAL' });
-    assert.equal(await transferRow.locator('td').nth(4).innerText(), '27,000 JPY');
+    assert.equal(await transferRow.locator('td').nth(1).innerText(), 'T001');
+    assert.equal(await transferRow.locator('td').nth(5).innerText(), '27,000 JPY');
     assert.equal(
       await transferRow
         .locator('td')
-        .nth(2)
+        .nth(3)
         .evaluate((cell) => getComputedStyle(cell).whiteSpace),
       'nowrap',
     );
@@ -476,6 +509,7 @@ try {
     await frame.locator('#list button').first().click();
     assert.match(await frame.locator('#editorTitle').innerText(), /T001/);
     await frame.locator('#form [name=message_prefix]').fill('CHECK ');
+    await assertFloating(page.locator('#save'));
     await frame.locator('#save').click();
     await frame.getByText('保存しました', { exact: true }).waitFor();
     assert.equal((await api('suppliers')).find((row) => row.id === suppliers[0].id).message_prefix, 'CHECK');
@@ -652,6 +686,9 @@ try {
     await supplierSearch.fill('T001');
     await page.getByRole('option', { name: 'T001 テスト商事', exact: true }).click();
     assert.equal(await page.locator('#invoiceForm [name=settlement_method]').inputValue(), 'advance');
+    await page.locator('#invoiceNumber').fill('');
+    await page.locator('#temporaryNumber').click();
+    assert.match(await page.locator('#invoiceNumber').inputValue(), /^仮-/);
     await page.locator('[data-page="workflow"]').click();
     await page.getByRole('button', { name: '前払を登録' }).click();
     assert.equal(await page.locator('#paymentForm [name=method]').inputValue(), 'advance');
@@ -663,6 +700,7 @@ try {
     assert.equal(await regular.getByRole('button', { name: '月別転記用紙' }).isVisible(), true);
     await regular.getByRole('button', { name: '仕入を取り込む' }).click();
     await page.locator('#paste').fill('T001\tFLOW-PURCHASE\t2025-07-15\t1500');
+    await assertFloating(page.locator('#import'));
     await page.locator('#import').click();
     await page.getByText('1件登録しました', { exact: true }).waitFor();
     await page.locator('[data-page="workflow"]').click();
@@ -728,6 +766,27 @@ try {
     await page.getByRole('button', { name: '追加処理', exact: true }).click();
     await page.getByText(/追加処理 #.*登録しました/).waitFor();
     assert.equal((await api('invoices')).find((row) => row.id === chargeTarget.id).remaining_minor, 99);
+
+    // Pay the remaining advance directly, then track outstanding purchases.
+    const quick = await browser.newPage();
+    quick.setDefaultTimeout(6000);
+    quick.on('pageerror', e => issues.push(e.message));
+    await quick.goto(base);
+    const targetRow = quick.locator('#invoiceTable tr').filter({ hasText: 'CHECK-ADVANCE-TARGET' });
+    await quick.locator('#stageButtons [data-stage=payable]').click();
+    await targetRow.locator('.recordPayment').click();
+    await quick.locator('#payments.active').waitFor();
+    assert.equal(await quick.locator('#paymentForm [name=method]').inputValue(), 'advance');
+    assert.equal(await quick.locator('#paymentForm [name=amount]').inputValue(), '99');
+    assert.equal(await quick.locator('.allocCheck:checked').count(), 1);
+    quick.once('dialog', dialog => dialog.accept());
+    await quick.locator('#reviewPayment').click();
+    await quick.getByText(/決済 #.*登録しました/).waitFor();
+    await quick.locator('[data-page=invoices]').click();
+    await quick.locator('#stageButtons [data-stage=""]').click();
+    await targetRow.getByText('決済済').waitFor();
+    assert.match(await targetRow.locator('.progressLabel').innerText(), /仕入待ち|照合待ち/);
+    await quick.close();
 
     const preview = await browser.newPage();
     const previewApiCalls = [];
@@ -795,6 +854,88 @@ try {
     assert.equal(await preview.evaluate(() => window.previewCaptureStream.getTracks()[0].readyState), 'ended');
     assert.deepEqual(previewApiCalls, []);
     await preview.close();
+    await api('invoices', {
+      supplier_id:suppliers[0].id, invoice_number:'JPY-ENTRY', invoice_date:'2029-01-01',
+      settlement_method:'advance', due_date:'2029-01-02', total:'20',
+    });
+    const entry = await browser.newPage();
+    entry.setDefaultTimeout(7000);
+    await entry.goto(base);
+    await entry.locator('#invoiceTable tr').filter({hasText:'JPY-ENTRY'}).locator('.recordPayment').click();
+    await entry.locator('[name=advance_jpy]').fill('3,000');
+    entry.once('dialog', d => d.accept());
+    await entry.locator('#reviewPayment').click();
+    await entry.getByText(/決済 #.*登録しました/).waitFor();
+    assert((await api('payments')).some(p => p.advance_jpy === 3000 && p.amount_minor === 2000));
+    await entry.close();
+    const batchItems = [];
+    for (const number of ['BATCH-A','BATCH-B']) {
+      const inv = await api('invoices', {
+        supplier_id:suppliers[0].id, invoice_number:number, invoice_date:'2029-02-01',
+        settlement_method:'advance', due_date:'2029-02-02', total:'50',
+      });
+      batchItems.push({invoice_id:inv.id});
+    }
+    const batch = await api('transfers/confirm', {
+      payment_date:'2029-02-02',items:batchItems,advance_yen:{[suppliers[0].id]:15000},
+    });
+    const linked = await api('purchases/import', {text:'T001\tSPLIT-YEN\t2029-02-10\t7500'});
+    await api('invoices/'+batchItems[0].invoice_id+'/purchases',{purchase_ids:linked.ids});
+    const split = await api('payments/worksheet?include=arrivals&month=2029-02');
+    assert.equal(split.payments.find(p => p.id === batch.payments[0].payment_id).advance_jpy,15000);
+    assert.equal(split.arrivals[0].prepaid_jpy,null);
+    assert.equal(split.arrivals[0].needs_split,1);
+    const order = await api('purchases/import', { text: 'T002\tPRICE-CHANGE\t2028-05-12\t152000' });
+    const prepaid = await api('invoices', {
+      supplier_id: advanceInvoice.supplier_id, invoice_number: 'EARLY-PAY',
+      settlement_method: 'advance', invoice_date: '2028-04-01', due_date: '2028-04-10',
+      total: '152000', purchase_ids: order.ids,
+    });
+    const addAdvance = (payment_date, amount) => api('payments', {
+      supplier_id: advanceInvoice.supplier_id, method: 'advance', payment_date, amount,
+      allocations: [{ invoice_id: prepaid.id, amount }],
+    });
+    const firstAdvance = await addAdvance('2028-04-10', '100000');
+    await addAdvance('2028-04-20', '50000');
+    const may = () => api('payments/worksheet?include=arrivals&month=2028-05');
+    assert.equal((await may()).payments.length, 0);
+    assert.deepEqual((await may()).arrivals.map(x => x.prepaid_minor), [150000]);
+    await page.locator('[data-page="dashboard"]').click();
+    await page.locator('#dashboard [data-voucher]:visible').first().click();
+    await page.locator('#voucherPreviewMonth').fill('2028-05');
+    await detail.uncheck();
+    await sheet.getByText('前払振替候補', { exact: false }).waitFor();
+    assert.equal(await sheet.locator('tbody td').nth(1).innerText(), 'T002');
+    assert.match(await sheet.innerText(), /差額 2,000 JPY/);
+    assert.equal(await page.locator('#printVoucher').isEnabled(), true);
+    const usdPurchase = await api('purchases/import', {text:'T001\tUSD-YEN\t2028-07-10\t152000'});
+    const usdInvoice = await api('invoices', {
+      supplier_id:suppliers[0].id, invoice_number:'USD-BOOKED', invoice_date:'2028-06-10',
+      settlement_method:'advance', due_date:'2028-06-11', total:'1000', purchase_ids:usdPurchase.ids,
+    });
+    const usdPayment = await api('payments', {
+      method:'advance',supplier_id:suppliers[0].id, payment_date:'2028-06-11',
+      amount:'1000',advance_jpy:'150,000',allocations:[{invoice_id:usdInvoice.id,amount:'1000'}],
+    });
+    await page.locator('#voucherPreviewMonth').fill('2028-07');
+    await sheet.getByText('USD-BOOKED').waitFor();
+    assert.match(await sheet.innerText(), /150,000 JPY/);
+    assert.match(await sheet.innerText(), /差額 2,000 JPY/);
+    await api('payments/'+usdPayment.id+'/advance-yen',{advance_jpy:'151000'});
+    assert.equal((await api('payments/worksheet?include=arrivals&month=2028-07')).arrivals[0].prepaid_jpy,151000);
+    await page.locator('#closeVoucher').click();
+    await addAdvance('2028-05-12', '1000');
+    assert.equal((await may()).arrivals[0].prepaid_minor, 150000);
+    await addAdvance('2028-05-11', '1000');
+    assert.equal((await may()).arrivals[0].prepaid_minor, 151000);
+    await api('payments/' + firstAdvance.id + '/cancel', { reason: '取消確認' });
+    assert.equal((await may()).arrivals[0].prepaid_minor, 51000);
+    const later = await api('purchases/import', { text: 'T002\tSECOND\t2028-06-02\t200' });
+    await api('invoices/' + prepaid.id + '/purchases', { purchase_ids: later.ids });
+    assert.equal((await may()).arrivals[0].line_count, 2);
+    const june = await api('payments/worksheet?include=arrivals&month=2028-06');
+    assert.deepEqual(june.arrivals.map(x => x.amount_jpy), [200]);
+    assert.equal(june.payments.find(p => p.id === usdPayment.id).advance_jpy,151000);
 
     await page.locator('[data-page="backup"]').click();
     assert.equal(await page.locator('#backup > .panel').first().locator('#shutdownApp').isVisible(), true);

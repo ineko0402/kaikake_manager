@@ -1,3 +1,4 @@
+import { stageOf } from './ui/workflow.js';
 import { Component } from './ui/component.js';
 import { api } from './ui/api.js';
 import { tabs } from './ui/tabs.js';
@@ -23,7 +24,7 @@ const filterPage = {
 
 class AppMediator {
   #root;
-  #page = 'dashboard';
+  #page = 'invoices';
   #load = 0;
   #busy = new Set();
   #screens;
@@ -53,7 +54,7 @@ class AppMediator {
     };
     voucherWorksheet(this.#root, today);
     for (const nav of view.all('[data-page]')) {
-      navigation.on(nav, 'click', 'openPage', () => navigation.emit('navigate', { page: nav.dataset.page }));
+      navigation.on(nav, 'click', 'openPage', () => navigation.emit('navigate', { page: nav.dataset.page, tab: nav.dataset.page === 'invoices' ? 1 : undefined }));
     }
     for (const nav of view.all('[data-flow]')) {
       panels.workflow.on(nav, 'click', 'openWorkflowStep', () =>
@@ -76,7 +77,8 @@ class AppMediator {
     const saved = this.#root.view.historyPage();
     if (saved) await this.navigate(saved, true);
     else {
-      this.#root.view.saveHistoryPage({ page: this.#page }, true);
+      this.#tabs.set('invoices', 1);
+      this.#root.view.saveHistoryPage({ page: this.#page, tab: 1 }, true);
       await this.refresh();
     }
     await this.#screens.backup.load();
@@ -125,6 +127,11 @@ class AppMediator {
     const lists = await Promise.all(keys.map((key) => api('/api/' + key)));
     if (request !== this.#load) return;
     for (const [index, key] of keys.entries()) model[key] = lists[index];
+    const available = new Set(model.suppliers.filter(s => s.has_unlinked_purchases).map(s => s.id));
+    for (const invoice of model.invoices) {
+      invoice.has_unlinked_purchases = available.has(invoice.supplier_id);
+      invoice.stage = stageOf(invoice);
+    }
     for (const name of ['dashboard', 'purchases', 'invoices', 'payments', 'supplier'])
       this.#screens[name].render();
     this.#filters.apply();
@@ -136,6 +143,9 @@ class AppMediator {
         return this.#screens.supplier.dirty();
       case 'status':
         return this.status(detail.text, detail.error);
+      case 'recordPayment':
+        if (!this.#screens.payments.prepare(detail)) return;
+        return this.dispatch({ type: 'navigate', detail: { page: 'payments', tab: 0 } });
       case 'navigate':
         return this.navigate(detail).catch((error) => this.status(error.message, true));
       case 'tabChanged':

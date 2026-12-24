@@ -169,7 +169,7 @@ body {
 .payment-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.payment-fields > :is(.supplier-picker, .payment-options) {
+.payment-fields > :is(.supplier-picker, .payment-options, #advanceYenField) {
   grid-column: 1 / -1;
 }
 .payment-allocation {
@@ -513,4 +513,79 @@ body {
   background: var(--color-selected);
   border-radius: var(--radius-control);
   font-weight: 700;
+}
+
+#stageButtons { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px }
+#stageButtons [aria-pressed=true] { background:#155454; color:white; border-color:#155454 }
+.progressLabel { display:inline-block; min-width:5em; color:#425972 }
+.progressLabel.done { color:#13705a }
+.progressLabel.review { color:#a23e17 }
+#matchSummary { background:#edf5f5; padding:12px; line-height:1.7 }
+#invoiceTable td:last-child { min-width:14em }
+#invoiceTable td { padding:8px; overflow-wrap:anywhere }
+#invoiceTable td:nth-child(3) { min-width:7em }
+#invoiceTable td:nth-child(5), #invoiceTable td:nth-child(8) { white-space:nowrap }
+#invoiceTable button { margin:2px; padding:5px 8px }
+#invoiceTable .pill, #invoiceTable td:nth-child(6), #invoiceTable td:nth-child(7) { white-space:nowrap }
+
+#voucherDialog:not(:has(#voucherDetail:checked)) #voucherSheet {
+  font-variant-numeric: tabular-nums;
+  line-height:1.5;
+}
+#voucherSheet h3 { break-after:avoid; margin:1em 0 .4em; font-size:1.05em }
+#voucherDialog:not(:has(#voucherDetail:checked)) #voucherSheet td {
+  padding:.65em .45em;
+  vertical-align:top;
+}
+#voucherDialog:not(:has(#voucherDetail:checked)) .voucher-rate { font-size:.88em; color:#495768 }
+#voucherSheet .voucher-amount { white-space:nowrap; font-weight:600 }
+#voucherSheet .voucher-alert { color:#8a3909; font-weight:700 }
+#voucherDialog:not(:has(#voucherDetail:checked)) th:nth-child(5),
+#voucherDialog:not(:has(#voucherDetail:checked)) th:nth-child(6):has(button) { text-align:right }
+@media screen {
+  #voucherSheet tbody tr:hover { background:#eef7fa }
+}
+
+/* Reserve space outside the form for the active save action. */
+@media screen {
+  main:has(:is(#supplier, #purchases).active .page-actions:not([hidden])) {
+    padding-inline-end: 90px;
+  }
+  :is(#supplier, #purchases) .page-actions { margin: 0; }
+  :is(#supplier, #purchases) .floating-action {
+    position: fixed;
+    right: 28px;
+    bottom: max(24px, env(safe-area-inset-bottom));
+    z-index: 5;
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: #0864aa;
+    color: white;
+    box-shadow: 0 6px 16px #102f5352, 0 2px 5px #102f5333;
+  }
+  :is(#supplier, #purchases) .floating-action svg { width: 26px; height: 26px; }
+  :is(#supplier, #purchases) .floating-action:enabled:hover {
+    background: #034c87;
+    box-shadow: 0 8px 21px #102f5366, 0 3px 6px #102f5333;
+  }
+  :is(#supplier, #purchases) .floating-action:enabled:active {
+    box-shadow: 0 2px 5px #102f5352;
+  }
+  :is(#supplier, #purchases) .floating-action:focus-visible {
+    outline: 3px solid #0c4876;
+    outline-offset: 4px;
+  }
+}
+@media screen and (max-width: 800px) {
+  main:has(:is(#supplier, #purchases).active .page-actions:not([hidden])) {
+    padding-inline-end: var(--space-5);
+    margin-bottom: calc(70px + max(16px, env(safe-area-inset-bottom)));
+  }
+  :is(#supplier, #purchases) .floating-action {
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
 }

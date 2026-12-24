@@ -1,4 +1,4 @@
-// 買掛管理 v0.5.6 - 業務API
+// 買掛管理 v0.5.11 - 業務API
 'use strict';
 const {backup}=require('node:sqlite');
 const fs=require('node:fs');const path=require('node:path');
@@ -18,6 +18,16 @@ module.exports=function makeApi(db,root){
  const paymentRemaining=(id)=>{const p=get('SELECT * FROM payments WHERE id=?',id);if(!p||p.status!=='active')fail(404,'決済が見つかりません');const a=get("SELECT COALESCE(SUM(amount_minor),0) n FROM allocations WHERE payment_id=? AND status='active'",id).n;const u=get("SELECT COALESCE(SUM(amount_minor),0) n FROM advance_uses WHERE payment_id=? AND status='active'",id).n;return p.amount_minor-a-u};
  const due=(dateStr)=>{let d=new Date(dateStr+'T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+2,10);const day=d.getUTCDay();if(day===6)d.setUTCDate(d.getUTCDate()+2);if(day===0)d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)};
  const toMinor=(v,c)=>{let s=required(v,'金額').replace(/,/g,'');if(!/^-?\d+(\.\d{1,2})?$/.test(s))fail(400,'金額形式が不正です');let [a,b='']=s.split('.');if(c==='JPY'&&b)fail(400,'JPYは小数不可');let n=BigInt(a)*(c==='JPY'?1n:100n);if(b)n+=BigInt(b.padEnd(2,'0'))*(a.startsWith('-')?-1n:1n);if(n>BigInt(Number.MAX_SAFE_INTEGER)||n<BigInt(Number.MIN_SAFE_INTEGER))fail(400,'金額が大きすぎます');return Number(n)};
+ function setAdvanceYen(id,value) {
+  if(value==null || String(value).trim()==='')return;
+  const payment=get("SELECT * FROM payments WHERE id=? AND status='active'",id);
+  if(!payment || payment.method!=='advance' || payment.currency==='JPY')fail(400,'外貨の前払だけ円額を登録できます');
+  const text=String(value).trim();
+  if(!/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(text))fail(400,'前払円額は正の整数で入力してください');
+  const yen=integer(text.replaceAll(',',''),'前払円額',true);
+  run("UPDATE payments SET advance_jpy=?,updated_at=datetime('now') WHERE id=?",yen,id);
+  log('payment',id,'advance_jpy',{advance_jpy:payment.advance_jpy},{advance_jpy:yen});
+ }
  const fmt=(n,c)=>c==='JPY'?String(n):(n/100).toFixed(2);
  const linkPurchases=(target,rawIds)=>{
   const ids=rawIds.map(raw=>integer(raw,'仕入ID',true));
@@ -29,7 +39,7 @@ module.exports=function makeApi(db,root){
  };
  return async function handle(req,url,body){const p=url.pathname,method=req.method;
  if(p==='/api/feedback'&&method==='GET')return all('SELECT * FROM feedback ORDER BY id DESC');
- if(p==='/api/feedback'&&method==='POST')return {id:Number(run('INSERT INTO feedback(category,page,content,version) VALUES (?,?,?,?)',required(body.category,'分類'),required(body.page,'画面'),required(body.content,'内容'),'v0.5.6').lastInsertRowid)};
+ if(p==='/api/feedback'&&method==='POST')return {id:Number(run('INSERT INTO feedback(category,page,content,version) VALUES (?,?,?,?)',required(body.category,'分類'),required(body.page,'画面'),required(body.content,'内容'),'v0.5.11').lastInsertRowid)};
  const fm=p.match(/^\/api\/feedback\/(\d+)$/);if(fm&&method==='PUT'){run('UPDATE feedback SET done=? WHERE id=?',body.done?1:0,Number(fm[1]));return {ok:true};}
  if(p==='/api/dashboard'&&method==='GET'){const inv=all("SELECT i.*,s.name supplier_name FROM invoices i JOIN suppliers s ON s.id=i.supplier_id WHERE i.status='active' ORDER BY i.due_date,i.id");return {invoices:inv.map(i=>({...i,remaining_minor:balance(i.id)})),purchase_count:get("SELECT COUNT(*) n FROM purchases WHERE status='active'").n,payment_count:get("SELECT COUNT(*) n FROM payments WHERE status='active'").n};}
  if(p==='/api/purchases'&&method==='GET')return all("SELECT p.*,s.code supplier_code,s.name supplier_name,i.invoice_number FROM purchases p JOIN suppliers s ON s.id=p.supplier_id LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.status='active' ORDER BY p.purchase_date DESC,p.id DESC LIMIT 1000");
@@ -37,7 +47,7 @@ module.exports=function makeApi(db,root){
  const pc=p.match(/^\/api\/purchases\/(\d+)\/cancel$/);
  if(pc&&method==='POST')return tx(()=>{const id=Number(pc[1]),old=get('SELECT * FROM purchases WHERE id=?',id);if(!old||old.status!=='active')fail(404,'仕入明細がありません');if(old.invoice_id)fail(409,'INVOICE紐付けを解除してから取消してください');const reason=required(body.reason,'取消理由');run("UPDATE purchases SET status='cancelled',updated_at=datetime('now') WHERE id=?",id);log('purchase',id,'cancel',old,{status:'cancelled'},reason);return {ok:true};});
  const pm=p.match(/^\/api\/purchases\/(\d+)$/);if(pm&&method==='PUT')return tx(()=>{let old=get('SELECT * FROM purchases WHERE id=?',Number(pm[1]));if(!old||old.status!=='active')fail(404,'仕入明細がありません');let change={purchase_date:date(body.purchase_date,'仕入日'),amount_jpy:integer(body.amount_jpy,'金額'),order_number:required(body.order_number,'発注番号')};if(change.order_number!==old.order_number)fail(400,'発注番号の変更は取消・再登録してください');run('UPDATE purchases SET purchase_date=?,amount_jpy=?,updated_at=datetime(\'now\') WHERE id=?',change.purchase_date,change.amount_jpy,old.id);log('purchase',old.id,'update',old,change,body.reason);return {ok:true};});
- if(p==='/api/invoices'&&method==='GET')return all("SELECT i.*,s.code supplier_code,s.name supplier_name, (SELECT COUNT(*) FROM purchases pu WHERE pu.invoice_id=i.id AND pu.status='active') purchase_count, COALESCE((SELECT SUM(a.amount_minor) FROM allocations a JOIN payments p ON p.id=a.payment_id WHERE a.invoice_id=i.id AND a.status='active' AND p.status='active'),0) allocated_minor, COALESCE((SELECT SUM(amount_minor) FROM invoice_adjustments WHERE invoice_id=i.id AND status='active'),0) adjusted_minor FROM invoices i JOIN suppliers s ON s.id=i.supplier_id WHERE i.status='active' ORDER BY i.invoice_date DESC,i.id DESC").map(i=>({...i,remaining_minor:i.total_minor-i.allocated_minor-i.adjusted_minor}));
+ if(p==='/api/invoices'&&method==='GET')return all("SELECT i.*,s.code supplier_code,s.name supplier_name, (SELECT COUNT(*) FROM purchases pu WHERE pu.invoice_id=i.id AND pu.status='active') purchase_count, (SELECT SUM(pu.amount_jpy) FROM purchases pu WHERE pu.invoice_id=i.id AND pu.status='active') purchase_jpy, COALESCE((SELECT SUM(a.amount_minor) FROM allocations a JOIN payments p ON p.id=a.payment_id WHERE a.invoice_id=i.id AND a.status='active' AND p.status='active'),0) allocated_minor, COALESCE((SELECT SUM(amount_minor) FROM invoice_adjustments WHERE invoice_id=i.id AND status='active'),0) adjusted_minor FROM invoices i JOIN suppliers s ON s.id=i.supplier_id WHERE i.status='active' ORDER BY i.invoice_date DESC,i.id DESC").map(i=>({...i,remaining_minor:i.total_minor-i.allocated_minor-i.adjusted_minor}));
  if(p==='/api/invoices'&&method==='POST')return tx(()=>{let s=supplier(body.supplier_id);let num=required(body.invoice_number,'INVOICE番号'),dt=date(body.invoice_date,'INVOICE日付'),currency=required(body.currency||s.currency,'通貨').toUpperCase();if(!/^[A-Z]{3}$/.test(currency))fail(400,'通貨が不正です');let goods=(body.goods==null||String(body.goods).trim()===""?null:toMinor(body.goods,currency)),total=toMinor(body.total,currency);let duplicate=get("SELECT id FROM invoices WHERE supplier_id=? AND invoice_number=? AND status='active'",s.id,num);if(duplicate&&!body.override) return {needs_confirmation:true,warnings:['同じ仕入先に同一INVOICE番号があります']};let method=body.settlement_method||s.default_settlement_method||'transfer';if(!['transfer','advance','offset'].includes(method))fail(400,'決済区分が不正');if(total<0&&method!=='transfer')fail(400,'返品は通常送金を指定してください');let standard=method==='transfer'?due(dt.slice(0,7)+'-01'):null;let finalDue=body.due_date?date(body.due_date,'支払予定日'):standard;if(method==='advance'&&!finalDue)fail(400,'前払予定日を指定してください');if(method!=='transfer')standard=finalDue;let reason=body.due_reason?.trim()||null;if(finalDue!==standard&&!reason)fail(400,'支払予定日を変更する場合は理由が必要です');let usage=body.usage_class||'purchase';if(!['purchase','non_purchase','freight','undetermined'].includes(usage))fail(400,'用途が不正です');let id=run('INSERT INTO invoices(supplier_id,invoice_number,invoice_date,currency,goods_minor,total_minor,standard_due_date,due_date,due_override_reason,usage_class,duplicate_override,difference_reason,settlement_method) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',s.id,num,dt,currency,goods,total,standard,finalDue,reason,usage,duplicate?1:0,String(body.difference_reason||''),method).lastInsertRowid;const purchaseIds=linkPurchases({id,supplier_id:s.id},Array.isArray(body.purchase_ids)?body.purchase_ids:[]);log('invoice',Number(id),'create',null,{supplier_id:s.id,invoice_number:num,total_minor:total,purchase_ids:purchaseIds});return {id:Number(id)};});
  const invoicePurchases=p.match(/^\/api\/invoices\/(\d+)\/purchases$/);
  if(invoicePurchases&&method==='POST')return tx(()=>{
@@ -70,12 +80,17 @@ module.exports=function makeApi(db,root){
   run("UPDATE invoices SET status='cancelled',updated_at=datetime('now') WHERE id=?",id);
   log('invoice',id,'cancel',old,{status:'cancelled'},reason);return {ok:true};
  });
+ const yenEdit=p.match(/^\/api\/payments\/(\d+)\/advance-yen$/);
+ if(yenEdit && method==='POST')return tx(()=>{
+  setAdvanceYen(Number(yenEdit[1]),required(body.advance_jpy,'前払円額'));
+  return {ok:true};
+ });
  if(p==='/api/payments/worksheet'&&method==='GET'){
   const month=url.searchParams.get('month')||'';
   if(!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month))fail(400,'対象月を指定してください');
   const start=month+'-01', end=month+'-31';
   const period="p.status='active' AND p.payment_date BETWEEN ? AND ?";
-  const payments=all(`SELECT p.id,p.payment_date,p.method,p.currency,p.amount_minor,p.note,
+  const payments=all(`SELECT p.id,p.payment_date,p.method,p.currency,p.amount_minor,p.advance_jpy,p.note,
    s.code supplier_code,s.name supplier_name,COALESCE(NULLIF(p.payee_name_snapshot,''),s.name) payee_name
    FROM payments p JOIN suppliers s ON s.id=p.supplier_id
    WHERE ${period} ORDER BY p.payment_date,p.id`,start,end);
@@ -96,11 +111,28 @@ module.exports=function makeApi(db,root){
    payment.expenses.push(expense);
    payment.expensed_minor+=expense.amount_minor;
   }
-  return [...byId.values()].map(payment=>({...payment,
+  const settlements=[...byId.values()].map(payment=>({...payment,
    remaining_minor:payment.amount_minor-payment.allocated_minor-payment.expensed_minor}));
+  if(url.searchParams.get('include')!=='arrivals')return settlements;
+  // Group by purchase, since several advances can cover the same invoice.
+  const arrivals=all(`SELECT pu.id,pu.purchase_date,pu.order_number,pu.branch_number,pu.amount_jpy,
+    s.code supplier_code,s.name supplier_name,i.invoice_number,i.currency,i.total_minor,
+    GROUP_CONCAT(DISTINCT p.payment_date) payment_dates,SUM(a.amount_minor) prepaid_minor,
+    CASE WHEN MIN(a.amount_minor=p.amount_minor AND p.advance_jpy IS NOT NULL)=1
+      THEN SUM(p.advance_jpy) END prepaid_jpy,
+    MAX(a.amount_minor<>p.amount_minor) needs_split,
+    (SELECT COUNT(*) FROM purchases x WHERE x.invoice_id=i.id AND x.status='active') line_count
+    FROM purchases pu JOIN invoices i ON i.id=pu.invoice_id
+    JOIN suppliers s ON s.id=i.supplier_id
+    JOIN allocations a ON a.invoice_id=i.id AND a.status='active'
+    JOIN payments p ON p.id=a.payment_id AND p.status='active' AND p.method='advance'
+    WHERE pu.status='active' AND i.status='active' AND i.usage_class NOT IN ('freight','non_purchase')
+      AND pu.purchase_date BETWEEN ? AND ? AND p.payment_date<pu.purchase_date
+    GROUP BY pu.id ORDER BY pu.purchase_date,s.code,i.id,pu.id`,start,end);
+  return {payments:settlements,arrivals};
  }
  if(p==='/api/payments'&&method==='GET')return all("SELECT p.*,s.name supplier_name,s.code supplier_code,COALESCE((SELECT SUM(amount_minor) FROM allocations WHERE payment_id=p.id AND status='active'),0) allocated_minor,COALESCE((SELECT SUM(amount_minor) FROM advance_uses WHERE payment_id=p.id AND status='active'),0) expensed_minor FROM payments p JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.payment_date DESC,p.id DESC LIMIT 1000").map(x=>({...x,remaining_minor:x.amount_minor-x.allocated_minor-x.expensed_minor}));
- if(p==='/api/payments'&&method==='POST')return tx(()=>{let s=supplier(body.supplier_id);let method=required(body.method,'決済方法');if(!['transfer','advance','offset'].includes(method))fail(400,'決済方法が不正です');let currency=required(body.currency||s.currency,'通貨'),amount=toMinor(body.amount,currency);if(amount<0||(method!=='transfer'&&amount===0))fail(400,'決済金額が不正です');let allocations=Array.isArray(body.allocations)?body.allocations:[];if(method==='advance'&&!allocations.length)fail(400,'前払いにはINVOICEを1件以上指定してください');let prepared=allocations.map(x=>{let i=invoice(x.invoice_id);if(i.supplier_id!==s.id||i.currency!==currency)fail(400,'仕入先・通貨が一致しません');let n=toMinor(x.amount,currency);if(!n||(n<0&&method!=='transfer'))fail(400,'充当金額が不正です');return {i,n}});let sum=prepared.reduce((a,x)=>a+x.n,0);if(sum>amount)fail(400,'充当額が決済額を超えています');if(method!=='advance'&&sum!==amount)fail(400,'通常送金・相殺は全額をINVOICEへ充当してください');let byInvoice=new Map();for(const {i,n} of prepared)byInvoice.set(i.id,(byInvoice.get(i.id)||0)+n);if(!prepared.length||byInvoice.size!==prepared.length)fail(400,'充当対象が不正です');for(const [id,n] of byInvoice){const b=balance(id);if(Math.sign(n)!==Math.sign(b)||Math.abs(n)>Math.abs(b))fail(400,'INVOICEの未決済残高を超えています');}let usage=body.usage_class||'undetermined';if(!['purchase','non_purchase','freight','undetermined'].includes(usage))fail(400,'用途が不正です');let id=run('INSERT INTO payments(supplier_id,method,payment_date,currency,amount_minor,payee_name_snapshot,bank_beneficiary_code_snapshot,usage_class,note) VALUES (?,?,?,?,?,?,?,?,?)',s.id,method,date(body.payment_date,'決済日'),currency,amount,s.payee_name||s.name,s.bank_beneficiary_code,usage,body.note||null).lastInsertRowid;for(const {i,n} of prepared)run('INSERT INTO allocations(payment_id,invoice_id,amount_minor,allocation_date) VALUES (?,?,?,?)',id,i.id,n,body.payment_date);log('payment',Number(id),'create',null,{amount_minor:amount,method,allocations:prepared.map(x=>({invoice_id:x.i.id,amount_minor:x.n}))});return {id:Number(id)};});
+ if(p==='/api/payments'&&method==='POST')return tx(()=>{let s=supplier(body.supplier_id);let method=required(body.method,'決済方法');if(!['transfer','advance','offset'].includes(method))fail(400,'決済方法が不正です');let currency=required(body.currency||s.currency,'通貨'),amount=toMinor(body.amount,currency);if(amount<0||(method!=='transfer'&&amount===0))fail(400,'決済金額が不正です');let allocations=Array.isArray(body.allocations)?body.allocations:[];if(method==='advance'&&!allocations.length)fail(400,'前払いにはINVOICEを1件以上指定してください');let prepared=allocations.map(x=>{let i=invoice(x.invoice_id);if(i.supplier_id!==s.id||i.currency!==currency)fail(400,'仕入先・通貨が一致しません');let n=toMinor(x.amount,currency);if(!n||(n<0&&method!=='transfer'))fail(400,'充当金額が不正です');return {i,n}});let sum=prepared.reduce((a,x)=>a+x.n,0);if(sum>amount)fail(400,'充当額が決済額を超えています');if(method!=='advance'&&sum!==amount)fail(400,'通常送金・相殺は全額をINVOICEへ充当してください');let byInvoice=new Map();for(const {i,n} of prepared)byInvoice.set(i.id,(byInvoice.get(i.id)||0)+n);if(!prepared.length||byInvoice.size!==prepared.length)fail(400,'充当対象が不正です');for(const [id,n] of byInvoice){const b=balance(id);if(Math.sign(n)!==Math.sign(b)||Math.abs(n)>Math.abs(b))fail(400,'INVOICEの未決済残高を超えています');}let usage=body.usage_class||'undetermined';if(!['purchase','non_purchase','freight','undetermined'].includes(usage))fail(400,'用途が不正です');let id=run('INSERT INTO payments(supplier_id,method,payment_date,currency,amount_minor,payee_name_snapshot,bank_beneficiary_code_snapshot,usage_class,note) VALUES (?,?,?,?,?,?,?,?,?)',s.id,method,date(body.payment_date,'決済日'),currency,amount,s.payee_name||s.name,s.bank_beneficiary_code,usage,body.note||null).lastInsertRowid;setAdvanceYen(Number(id),body.advance_jpy);for(const {i,n} of prepared)run('INSERT INTO allocations(payment_id,invoice_id,amount_minor,allocation_date) VALUES (?,?,?,?)',id,i.id,n,body.payment_date);log('payment',Number(id),'create',null,{amount_minor:amount,method,allocations:prepared.map(x=>({invoice_id:x.i.id,amount_minor:x.n}))});return {id:Number(id)};});
  const pay=p.match(/^\/api\/payments\/(\d+)\/cancel$/);if(pay&&method==='POST')return tx(()=>{let id=Number(pay[1]),old=get('SELECT * FROM payments WHERE id=?',id);if(!old||old.status!=='active')fail(404,'決済がありません');let reason=required(body.reason,'取消理由');run("UPDATE payments SET status='cancelled',updated_at=datetime('now') WHERE id=?",id);run("UPDATE allocations SET status='cancelled',updated_at=datetime('now') WHERE payment_id=?",id);run("UPDATE advance_uses SET status='cancelled' WHERE payment_id=?",id);log('payment',id,'cancel',old,{status:'cancelled'},reason);return {ok:true};});
  if(p==='/api/allocations'&&method==='POST')return tx(()=>{let id=integer(body.payment_id,'決済ID'),i=invoice(body.invoice_id),p=get('SELECT * FROM payments WHERE id=?',id);if(!p||p.status!=='active'||p.method!=='advance')fail(400,'有効な前払いを指定してください');if(i.supplier_id!==p.supplier_id||i.currency!==p.currency)fail(400,'仕入先・通貨が一致しません');let n=toMinor(body.amount,p.currency);if(n<=0||n>paymentRemaining(id)||n>balance(i.id))fail(400,'充当可能残高を超えています');let aid=run('INSERT INTO allocations(payment_id,invoice_id,amount_minor,allocation_date) VALUES (?,?,?,?)',id,i.id,n,date(body.allocation_date,'充当日')).lastInsertRowid;log('allocation',Number(aid),'create',null,{payment_id:id,invoice_id:i.id,amount_minor:n});return {id:Number(aid)};});
  if(p==='/api/advance-uses'&&method==='POST')return tx(()=>{let id=integer(body.payment_id,'決済ID'),p=get('SELECT * FROM payments WHERE id=?',id);if(!p||p.status!=='active'||p.method!=='advance')fail(400,'有効な前払いが必要です');let n=toMinor(body.amount,p.currency);if(n<=0||n>paymentRemaining(id))fail(400,'使用可能残高を超えています');if(!['non_purchase','freight'].includes(body.usage_class))fail(400,'用途を指定してください');let reason=required(body.reason,'理由');let uid=run('INSERT INTO advance_uses(payment_id,amount_minor,usage_class,reason) VALUES (?,?,?,?)',id,n,body.usage_class,reason).lastInsertRowid;log('advance_use',Number(uid),'create',null,{payment_id:id,amount_minor:n,reason});return {id:Number(uid)};});
@@ -132,6 +164,7 @@ module.exports=function makeApi(db,root){
    if(g.amount<0)fail(400,'返品超過です。返品の充当額を減らし、差引額を0以上にしてください（仕入先単位）');
    const r=run('INSERT INTO payments(supplier_id,method,payment_date,currency,amount_minor,payee_name_snapshot,bank_beneficiary_code_snapshot,usage_class,note) VALUES (?,?,?,?,?,?,?,?,?)',g.s.id,g.method,paymentDate,g.currency,g.amount,g.s.payee_name,g.s.bank_beneficiary_code,'purchase',body.note||'送金一覧から一括確定');
    const pid=Number(r.lastInsertRowid);
+   if(g.method==='advance')setAdvanceYen(pid,body.advance_yen?.[g.s.id]);
    if(byId.has(g.items[0].id))run("UPDATE payments SET remittance_message=? WHERE id=?",byId.get(g.items[0].id),pid);
    for(const item of g.items)run('INSERT INTO allocations(payment_id,invoice_id,amount_minor,allocation_date) VALUES (?,?,?,?)',pid,item.id,item.amount,paymentDate);
    log('payment',pid,'create',null,{source:'transfer_batch',payment_date:paymentDate,amount_minor:g.amount,items:g.items});
