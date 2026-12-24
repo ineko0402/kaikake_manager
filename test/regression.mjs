@@ -824,6 +824,39 @@ try {
     assert.equal(await preview.evaluate(() => window.previewCaptureStream.getTracks()[0].readyState), 'ended');
     assert.deepEqual(previewApiCalls, []);
     await preview.close();
+    const order = await api('purchases/import', { text: 'T002\tPRICE-CHANGE\t2028-05-12\t152000' });
+    const prepaid = await api('invoices', {
+      supplier_id: advanceInvoice.supplier_id, invoice_number: 'EARLY-PAY',
+      settlement_method: 'advance', invoice_date: '2028-04-01', due_date: '2028-04-10',
+      total: '152000', purchase_ids: order.ids,
+    });
+    const addAdvance = (payment_date, amount) => api('payments', {
+      supplier_id: advanceInvoice.supplier_id, method: 'advance', payment_date, amount,
+      allocations: [{ invoice_id: prepaid.id, amount }],
+    });
+    const firstAdvance = await addAdvance('2028-04-10', '100000');
+    await addAdvance('2028-04-20', '50000');
+    const may = () => api('payments/worksheet?include=arrivals&month=2028-05');
+    assert.equal((await may()).payments.length, 0);
+    assert.deepEqual((await may()).arrivals.map(x => x.prepaid_minor), [150000]);
+    await page.locator('[data-page="dashboard"]').click();
+    await page.locator('#dashboard [data-voucher]:visible').first().click();
+    await page.locator('#voucherPreviewMonth').fill('2028-05');
+    await sheet.getByText('前払振替候補', { exact: false }).waitFor();
+    assert.match(await sheet.innerText(), /差額 2,000 JPY/);
+    assert.equal(await page.locator('#printVoucher').isEnabled(), true);
+    await page.locator('#closeVoucher').click();
+    await addAdvance('2028-05-12', '1000');
+    assert.equal((await may()).arrivals[0].prepaid_minor, 150000);
+    await addAdvance('2028-05-11', '1000');
+    assert.equal((await may()).arrivals[0].prepaid_minor, 151000);
+    await api('payments/' + firstAdvance.id + '/cancel', { reason: '取消確認' });
+    assert.equal((await may()).arrivals[0].prepaid_minor, 51000);
+    const later = await api('purchases/import', { text: 'T002\tSECOND\t2028-06-02\t200' });
+    await api('invoices/' + prepaid.id + '/purchases', { purchase_ids: later.ids });
+    assert.equal((await may()).arrivals[0].line_count, 2);
+    const june = await api('payments/worksheet?include=arrivals&month=2028-06');
+    assert.deepEqual(june.arrivals.map(x => x.amount_jpy), [200]);
 
     await page.locator('[data-page="backup"]').click();
     assert.equal(await page.locator('#backup > .panel').first().locator('#shutdownApp').isVisible(), true);
