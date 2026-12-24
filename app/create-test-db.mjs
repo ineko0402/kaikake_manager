@@ -99,7 +99,7 @@ async function create() {
   const target = join(folder, 'kaikake_test.db');
   const temporary = await mkdtemp(join(tmpdir(), 'kaikake-test-'));
   try {
-    for (const file of ['server.js', 'business-api.js', 'schema.sql']) {
+    for (const file of ['server.js', 'business-api.js','settlement.js', 'schema.sql']) {
       await copyFile(join(app, file), join(temporary, file));
     }
     const child = fork(join(temporary, 'server.js'), [], {

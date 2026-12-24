@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS import_batches (
 CREATE TABLE IF NOT EXISTS invoices (
   id INTEGER PRIMARY KEY,
   supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
+  arrival_pending INTEGER NOT NULL DEFAULT 0 CHECK(arrival_pending IN (0,1)),
   invoice_number TEXT NOT NULL CHECK(length(invoice_number) BETWEEN 1 AND 256),
   invoice_date TEXT NOT NULL CHECK(invoice_date GLOB '????-??-??'),
   currency TEXT NOT NULL CHECK(length(currency)=3 AND currency=upper(currency)),
@@ -155,3 +156,17 @@ CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity_type,entity_id,e
 -- 6. no active allocations remain against a cancelled invoice/payment;
 -- 7. branch numbers are allocated using MAX(branch_number)+1 including cancelled rows;
 -- 8. duplicate overrides and all changes/cancellations are audited.
+
+CREATE TABLE IF NOT EXISTS advance_distribution (
+  payment_id INTEGER NOT NULL REFERENCES payments(id),
+  purchase_id INTEGER NOT NULL REFERENCES purchases(id),
+  yen INTEGER NOT NULL CHECK(yen > 0),
+  PRIMARY KEY(payment_id, purchase_id)
+);
+CREATE TABLE IF NOT EXISTS voucher_marks (
+  month TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('payments','arrivals')),
+  row_id INTEGER NOT NULL,
+  snapshot TEXT NOT NULL,
+  PRIMARY KEY(month,kind,row_id)
+);

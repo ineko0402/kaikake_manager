@@ -1,37 +1,74 @@
 import { tableSort } from './sorting.js';
-import { api } from './api.js';
+import { distribution } from './distribution.js';
+import { api, post } from './api.js';
 import { esc, invoiceReferenceRate, money, table } from './presenter.js';
+
+function describe(row) {
+  if (row.payment_date) {
+    const invoices = row.allocations.map(a =>
+      a.invoice_number + ' ' + money(a.amount_minor,row.currency) +
+      (a.invoice_jpy == null ? '' : '（仕入 ' + money(a.invoice_jpy,'JPY') + '）'));
+    return [row.payment_date,row.supplier_name,money(row.amount_minor,row.currency),
+      row.advance_jpy && money(row.advance_jpy,'JPY'), ...invoices,
+      ...row.expenses.map(x => x.reason + ' ' + money(x.amount_minor,row.currency)),
+      row.remaining_minor && '未充当 ' + money(row.remaining_minor,row.currency)].filter(Boolean).join(' ／ ');
+  }
+  const yen = row.distribution_jpy ?? row.prepaid_jpy;
+  return [row.purchase_date,row.supplier_name,row.invoice_number,row.order_number,
+    '仕入 ' + money(row.amount_jpy,'JPY'), '前払日 ' + row.payment_dates,
+    money(row.prepaid_minor,row.currency), yen != null && '前払配分 ' + money(yen,'JPY'),
+    row.arrival_pending && '一部入荷', row.line_count + '明細'].filter(Boolean).join(' ／ ');
+}
+
+function markButton(row) {
+  const kind = row.payment_date ? 'payments' : 'arrivals';
+  const label = {open:'未転記',posted:'転記済',changed:'変更あり'}[row.posting];
+  return `<button type="button" class="voucher-mark ${row.posting}" data-kind="${kind}" data-id="${row.id}">${label}</button>`;
+}
+
+function adjustments(payments, arrivals, removed, detailed) {
+  const changed = [...payments,...arrivals].filter(x => x.previous);
+  const diffs = detailed ? changed.map(x =>
+    `<p>転記時　${esc(describe(x.previous))}<br>現在　${esc(describe(x))}</p>`).join('') : '';
+  const old = removed.map(x =>
+    `<p><strong>${esc(x.reason)}</strong>　${esc(describe(x.previous))}
+      <button type="button" class="voucher-mark changed" data-kind="${x.kind}" data-id="${x.id}" data-removed="true">確認済みにする</button></p>`).join('');
+  return diffs || old ? '<h3>転記後の変更</h3>' + diffs + old : '';
+}
 
 function presentArrivals(arrivals, detailed) {
   if (!arrivals.length) return '';
   const rows = arrivals.map(row => {
-    const single = row.line_count === 1;
+    const manual = row.distribution_jpy != null;
+    const single = manual || (row.line_count === 1 && !row.arrival_pending);
     const foreign = row.currency !== 'JPY';
-    const yen = foreign ? row.prepaid_jpy : row.prepaid_minor;
+    const yen = manual ? row.distribution_jpy : foreign ? row.prepaid_jpy : row.prepaid_minor;
     const difference = single && yen != null ? row.amount_jpy - yen : null;
-    const prepaid = money(row.prepaid_minor, row.currency) +
-      (foreign && yen != null ? '<small class="voucher-rate">' + money(yen, 'JPY') + '</small>' : '');
-    const check = !single ? '複数明細・配分確認'
-      : foreign && row.needs_split ? '円額配分を確認'
+    const prepaid = manual ? (yen ? money(yen,'JPY') : '—') : money(row.prepaid_minor,row.currency) +
+      (foreign && yen != null ? '<small class="voucher-rate">' + money(yen,'JPY') + '</small>' : '');
+    const check = !single || row.incomplete ? '配分確認'
+      : !manual && foreign && row.needs_split ? '円額配分を確認'
       : difference ? '差額 ' + money(difference, 'JPY')
-      : row.prepaid_minor !== row.total_minor ? '充当額を確認'
-      : difference == null ? '前払円額を確認' : '差額なし';
+      : !manual && row.prepaid_minor !== row.total_minor ? '充当額を確認'
+      : difference == null ? '前払円額を確認' : '';
+    const controls = !detailed && !check && !manual ? '' : row.parts.map(x =>
+      `<button type="button" class="distribute" data-id="${x.payment_id}">配分 #${x.payment_id}</button>`).join('');
     if (!detailed) {
-      const warning = !single ? '配分確認' : difference === 0 && row.prepaid_minor === row.total_minor ? '' : check;
-      return `<tr><td>${Number(row.purchase_date.slice(-2))}日</td>
+      const warning = check;
+      return `<tr><td>${Number(row.purchase_date.slice(-2))}日${markButton(row)}</td>
         <td>${esc(row.supplier_code)}</td><td>${esc(row.supplier_name)}<small class="voucher-rate">${esc(row.invoice_number)}</small></td>
         <td class="voucher-amount">${money(row.amount_jpy, 'JPY')}</td>
         <td class="voucher-amount">${single ? prepaid : '—'}</td>
-        <td class="voucher-alert">${warning}</td></tr>`;
+        <td class="voucher-alert">${warning}${controls}</td></tr>`;
     }
     const dates = row.payment_dates.split(',').sort().map(esc).join('<br>');
     return `<tr>
-      <td>${Number(row.purchase_date.slice(-2))}日</td>
+      <td>${Number(row.purchase_date.slice(-2))}日${markButton(row)}</td>
       <td>${esc(row.supplier_code)}</td><td>${esc(row.supplier_name)}<br>${esc(row.invoice_number)}</td>
       <td>${esc(row.order_number)}（枝番${row.branch_number}）</td>
       <td class="voucher-nowrap">${dates}</td>
       <td class="voucher-amount">${money(row.amount_jpy, 'JPY')}</td>
-      <td>${single ? prepaid : '配分未確定'}<br>${check}</td>
+      <td>${single ? prepaid : '配分未確定'}<br>${check}${controls}</td>
     </tr>`;
   });
   if (!detailed) return `<h3>前払振替候補　${arrivals.length}件</h3>
@@ -58,7 +95,7 @@ function presentWorksheet(month, payments, arrivals, detailed) {
         ? `<small class="voucher-rate voucher-alert">未充当 ${amount(payment.remaining_minor)}</small>` : '';
       const flags = [payment.expenses.length && '費用あり', payment.note && '備考あり'].filter(Boolean).join('・');
       return `<tr>
-        <td>${Number(payment.payment_date.slice(-2))}日</td>
+        <td>${Number(payment.payment_date.slice(-2))}日${markButton(payment)}</td>
         <td>${esc(payment.supplier_code)}</td><td>${esc(payment.supplier_name)}<small class="voucher-rate">${numbers.map(esc).join(' ／ ')}</small>
           ${payment.payee_name !== payment.supplier_name ? '<small class="voucher-rate">支払先 ' + esc(payment.payee_name) + '</small>' : ''}
           ${flags ? '<small class="voucher-rate">' + flags + '</small>' : ''}</td>
@@ -86,7 +123,7 @@ function presentWorksheet(month, payments, arrivals, detailed) {
     const note = payment.note ? `<small class="voucher-rate voucher-note">${esc(payment.note)}</small>` : '';
     const purchaseAmount = payment.purchase_jpy == null ? '—' : money(payment.purchase_jpy, 'JPY');
     return `<tr>
-      <td class="voucher-nowrap">${Number(payment.payment_date.slice(-2))}日<small class="voucher-rate">#${payment.id}</small></td>
+      <td class="voucher-nowrap">${Number(payment.payment_date.slice(-2))}日<small class="voucher-rate">#${payment.id}</small>${markButton(payment)}</td>
       <td>${esc(payment.supplier_code)}</td><td>${esc(payment.supplier_name)}${payee}${note}</td>
       <td class="voucher-nowrap">${esc(methods[payment.method])}</td>
       <td class="voucher-nowrap voucher-amount">${esc(amount(payment.amount_minor))}${booked}</td>
@@ -133,15 +170,50 @@ export function voucherWorksheet(root, today) {
   let arrivals = [];
   const sort = tableSort(sheet, view.find('voucherSheet'), render, 'payment_date');
 
+  const filter = view.find('postingFilter');
+  let removed = [];
+  distribution(root,loadMonth);
   function render() {
-    view.render({ voucherSheet: { html: presentWorksheet(month.value, sort.rows(rows), arrivals, detail.checked) } });
+    const show = row => !filter.value || row.posting === filter.value;
+    const payments = sort.rows(rows.filter(show));
+    const purchases = arrivals.filter(show);
+    const old = removed.filter(show);
+    const label = filter.value ? '<strong>' + esc(filter.selectedOptions[0].textContent) + 'のみ</strong>' : '';
+    const content = presentWorksheet(month.value,payments,purchases,detail.checked)
+      + adjustments(payments,purchases,old,detail.checked);
+    view.render({voucherSheet:{html:label + content}});
     sort.mark();
   }
+  sheet.on(filter,'change','filterPosting',() => { if (!print.disabled) render(); });
+  sheet.on(view.find('voucherSheet'),'click','changePosting', async ({target}) => {
+    const button = target.closest('.voucher-mark');
+    if (!button || button.disabled) return;
+    const {kind,id,removed:gone} = button.dataset;
+    const list = gone ? removed : kind === 'payments' ? rows : arrivals;
+    const row = list.find(x => x.id === Number(id) && (!gone || x.kind === kind));
+    const action = gone ? 'ack' : row.posting === 'posted' ? 'undo' : 'post';
+    if (gone && !view.confirm('元の月の転記を確認し、この通知を消しますか？')) return;
+    if (!gone && row.previous && !view.confirm('転記時　' + describe(row.previous) + '\n現在　' + describe(row) + '\n変更後の内容で転記済みにしますか？')) return;
+    button.disabled = true;
+    const top = dialog.scrollTop;
+    const currentMonth = month.value;
+    try {
+      await post('/api/voucher-mark',{month:currentMonth,kind,id:Number(id),action,version:row.version});
+      if (dialog.open && month.value === currentMonth) {
+        await loadMonth();
+        dialog.scrollTop = top;
+      }
+    } catch (err) {
+      view.find('postingError').textContent = err.message;
+      button.disabled = false;
+    }
+  });
 
   async function loadMonth() {
     const current = ++request;
     const targetMonth = month.value;
     print.disabled = true;
+    view.find('postingError').textContent = '';
     view.render({ voucherSheet: { text: targetMonth ? '読み込み中…' : '対象月を指定してください' } });
     if (!targetMonth) return;
     try {
@@ -149,7 +221,8 @@ export function voucherWorksheet(root, today) {
       if (request !== current || !dialog.open) return;
       const payments = result.payments;
       arrivals = result.arrivals;
-      if (!payments.length && !arrivals.length) {
+      removed = result.removed;
+      if (!payments.length && !arrivals.length && !removed.length) {
         view.render({ voucherSheet: { text: '対象月に有効な決済・前払振替候補はありません' } });
         return;
       }
@@ -176,6 +249,7 @@ export function voucherWorksheet(root, today) {
     sheet.on(open, 'click', 'openVoucher', () => {
       const monthSource = open.dataset.voucher;
       month.value = (monthSource && root.view.find(monthSource).value) || currentMonth;
+      filter.value = '';
       dialog.showModal();
       return loadMonth();
     });

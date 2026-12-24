@@ -1,4 +1,4 @@
-﻿# 買掛管理 v0.5.11 installer/updater. Run only from extracted release directory.
+﻿# 買掛管理 v0.5.12 installer/updater. Run only from extracted release directory.
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'app'
 if (-not (Test-Path (Join-Path $source 'server.js'))) { throw 'app フォルダが見つかりません。ZIPをすべて展開してください。' }
@@ -16,7 +16,7 @@ if (Test-Path (Join-Path $dest 'server.js')) {
   New-Item -ItemType Directory -Path $dest -Force | Out-Null
 }
 # Copy only application files; data/ and backup/ are NEVER overwritten.
-foreach ($file in @('server.js','business-api.js','schema.sql','backup-db.js','restore-db.js','create-test-db.mjs','テスト用DB作成.bat','起動.bat','README.md','STATE.md')) {
+foreach ($file in @('server.js','business-api.js','settlement.js','schema.sql','backup-db.js','restore-db.js','create-test-db.mjs','テスト用DB作成.bat','起動.bat','README.md','STATE.md')) {
   Copy-Item (Join-Path $source $file) (Join-Path $dest $file) -Force
 }
 $publicDest = Join-Path $dest 'public'

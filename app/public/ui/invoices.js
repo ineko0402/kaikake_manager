@@ -90,6 +90,7 @@ export function invoices(component, model, today, filterStates) {
     clearFieldError();
     try {
       let v = values(e.target);
+      v.arrival_pending = $('newPending').checked;
       v.purchase_ids = [...chosenPurchases.ids()];
       let d = await post('/api/invoices', v);
       if (d.needs_confirmation) {
@@ -159,7 +160,8 @@ export function invoices(component, model, today, filterStates) {
       invoiceArrivalChoices: rows.length
         ? { html }
         : { text: 'この仕入先に未紐付けの仕入明細はありません。' },
-      linkArrival: { disabled: !rows.length },
+      linkArrival: { disabled: !rows.length && !invoice.purchase_count,
+        text: invoice.purchase_count ? '紐付け・入荷状況を保存' : '選択した仕入を紐付ける' },
     });
     arrivalSort.mark();
     showMatch(invoice);
@@ -199,7 +201,7 @@ export function invoices(component, model, today, filterStates) {
   const arrivalSort = tableSort(component, $('invoiceArrivalChoices'), () => {
     const invoice = model.invoices.find((row) => row.id === arrivalId);
     const checked = new Set(
-      Array.from($('invoiceArrivalForm').querySelectorAll('input:checked'), (input) => input.value),
+      Array.from($('invoiceArrivalForm').querySelectorAll('[name=purchase_ids]:checked'), (input) => input.value),
     );
     if (invoice) renderArrivalChoices(invoice, checked);
   });
@@ -207,6 +209,7 @@ export function invoices(component, model, today, filterStates) {
     const invoice = model.invoices.find((row) => row.id === id);
     if (!invoice) return;
     arrivalId = id;
+    $('pendingArrival').checked = Boolean(invoice.arrival_pending);
     view.render({
       invoiceArrivalTitle: { text: '仕入を紐付け — ' + invoice.invoice_number },
       invoiceArrivalStatus: { text: '' },
@@ -223,15 +226,16 @@ export function invoices(component, model, today, filterStates) {
     const purchaseIds = Array.from(target.querySelectorAll('[name=purchase_ids]:checked'), (input) =>
       Number(input.value),
     );
-    if (!purchaseIds.length) {
+    const pending = $('pendingArrival').checked;
+    if (!purchaseIds.length && pending === Boolean(model.invoices.find(i => i.id === id)?.arrival_pending)) {
       view.render({ invoiceArrivalStatus: { text: '紐付ける仕入明細を選択してください' } });
       return;
     }
     try {
-      const result = await post('/api/invoices/' + id + '/purchases', { purchase_ids: purchaseIds });
+      const result = await post('/api/invoices/' + id + '/purchases', { purchase_ids: purchaseIds, arrival_pending: pending });
       await refresh();
       if (arrivalDialog.open && arrivalId === id) arrivalDialog.close();
-      msg(`仕入明細 ${result.linked}件を紐付けました`);
+      msg(result.linked ? `仕入明細 ${result.linked}件を紐付けました` : '入荷状況を更新しました');
     } catch (error) {
       if (arrivalDialog.open && arrivalId === id)
         view.render({ invoiceArrivalStatus: { text: error.message } });
@@ -319,6 +323,7 @@ export function invoices(component, model, today, filterStates) {
     hadPurchaseCandidates = hasCandidates;
     if (choiceSupplier !== sid) {
       choiceSupplier = sid;
+      $('newPending').checked = false;
       chosenPurchases.clear();
       $('onlyChosen').checked = false;
       st.period.value = 'month';
@@ -460,7 +465,7 @@ export function invoices(component, model, today, filterStates) {
     for (const button of view.all('.recordPayment')) {
       component.on(button, 'click', 'openPaymentForm', () => {
         const invoice = model.invoices.find(i => i.id === Number(button.dataset.id));
-        if (invoice?.stage === 'payable') component.emit('recordPayment', invoice);
+        if (invoice?.stage === 'payable' || (invoice?.arrival_pending && invoice.settlement_method === 'advance' && invoice.remaining_minor > 0)) component.emit('recordPayment', invoice);
       });
     }
     for (const button of view.all('.linkInvoicePurchases')) {

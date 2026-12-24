@@ -26,11 +26,8 @@ export function transfers(component, model, today) {
     try {
       const rows = await api('/api/transfers?month=' + encodeURIComponent($('month').value));
       if (request !== planRequest) return;
-      const invoices = new Map(model.invoices.map(i => [i.id, i]));
-      transferRows = rows.map(row => ({
-        ...row,
-        needsReview: row.remaining_minor > 0 && invoices.get(row.id)?.stage !== 'payable',
-      }));
+      $('transferExclusions').textContent = '';
+      transferRows = rows;
       selected.clear();
       amounts.clear();
       remittanceDrafts.clear();
@@ -47,14 +44,17 @@ export function transfers(component, model, today) {
     planSort.groups();
     for (const checkbox of view.all('.groupCheck')) {
       component.on(checkbox, 'change', 'toggleTransferGroup', () => {
-        for (const id of checkbox.dataset.ids.split(',').map(Number)) setSelected(id, checkbox.checked);
-        syncSelection();
+        bulk(checkbox.dataset.ids.split(',').map(Number), checkbox.checked);
       });
     }
     for (const checkbox of view.all('.transferCheck')) {
       component.on(checkbox, 'change', 'toggleTransfer', () => {
-        setSelected(Number(checkbox.dataset.id), checkbox.checked);
-        renderRemittance();
+        const row = transferRows.find(x => x.id === Number(checkbox.dataset.id));
+        if (checkbox.checked && row.needsReview &&
+            !view.confirm(row.invoice_number + '（' + row.needsReview + '）を送金対象に含めますか？')) checkbox.checked = false;
+        setSelected(row.id, checkbox.checked);
+        $('transferExclusions').textContent = '';
+        syncSelection();
       });
     }
     for (const amount of view.all('.transferAmount')) {
@@ -68,18 +68,38 @@ export function transfers(component, model, today) {
     if (checked) selected.add(id);
     else selected.delete(id);
   }
+  function bulk(ids, checked) {
+    const targets = new Set(ids);
+    const skipped = [];
+    for (const row of transferRows) {
+      if (!targets.has(row.id)) continue;
+      if (checked && row.needsReview) skipped.push(row.needsReview);
+      setSelected(row.id, checked && !row.needsReview);
+    }
+    $('transferExclusions').textContent = skipped.length
+      ? '一括選択から除外 ' + skipped.length + '件（' + [...new Set(skipped)].join('・') + '）' : '';
+    syncSelection();
+  }
   function syncSelection() {
+    const reviewIds = new Set(transferRows.filter(x => x.needsReview).map(x => x.id));
+    for (const group of view.all('.groupCheck')) {
+      const ids = group.dataset.ids.split(',').map(Number);
+      const eligible = ids.filter(id => !reviewIds.has(id));
+      group.checked = ids.every(id => selected.has(id)) ||
+        (eligible.length > 0 && eligible.every(id => selected.has(id)));
+      group.indeterminate = !group.checked && ids.some(id => selected.has(id));
+    }
     for (const checkbox of view.all('.transferCheck'))
       checkbox.checked = selected.has(Number(checkbox.dataset.id));
     renderRemittance();
   }
   $('transferPaymentDate').value = today;
   component.on($('selectAllTransfers'), 'click', 'selectAllTransfers', () => {
-    for (const row of transferRows) selected.add(row.id);
-    syncSelection();
+    bulk(transferRows.map(row => row.id), true);
   });
   component.on($('clearTransfers'), 'click', 'clearTransfers', () => {
     selected.clear();
+    $('transferExclusions').textContent = '';
     for (const checkbox of view.all('.groupCheck')) checkbox.checked = false;
     syncSelection();
   });
@@ -87,8 +107,10 @@ export function transfers(component, model, today) {
     if (!selected.size) return msg('送金するINVOICEを選択してください', true);
     const items = transferRows
       .filter((row) => selected.has(row.id))
-      .map(({ id }) => ({
+      .map(({ id, needsReview, remaining_minor }) => ({
         invoice_id: id,
+        reviewed: needsReview,
+        expected_balance: remaining_minor,
         amount: amounts.get(id) || null,
       }));
     const date = $('transferPaymentDate').value;
@@ -123,7 +145,7 @@ export function transfers(component, model, today) {
             ...lines,
             ...Object.entries(advanceYen).map(([id,value]) => advances.get(Number(id)).name + '　前払金 ' + value + ' 円'),
             ...transferRows.filter(i => selected.has(i.id) && i.needsReview)
-              .map(i => '要確認（仕入・金額・用途） ' + i.invoice_number),
+              .map(i => i.needsReview + ' ' + i.invoice_number),
             '',
             '通貨別合計　' + totals,
             '',

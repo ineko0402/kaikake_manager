@@ -1,4 +1,4 @@
-// 買掛管理アプリ v0.5.11
+// 買掛管理アプリ v0.5.12
 'use strict';
 const http = require('node:http');
 const fs = require('node:fs');
@@ -9,16 +9,19 @@ const DATA = path.join(ROOT, 'data');
 fs.mkdirSync(DATA, {recursive:true});
 const db = new DatabaseSync(path.join(DATA,'kaikake.db'));
 const oldPayments = db.prepare('PRAGMA table_info(payments)').all();
-if (oldPayments.length && !oldPayments.some(col => col.name === 'advance_jpy')) {
+const oldInvoices = db.prepare('PRAGMA table_info(invoices)').all();
+if (oldPayments.length && (!oldPayments.some(col => col.name === 'advance_jpy') ||
+    !oldInvoices.some(col => col.name === 'arrival_pending'))) {
  const folder = path.join(ROOT,'backup');
  fs.mkdirSync(folder,{recursive:true});
- db.prepare('VACUUM INTO ?').run(path.join(folder,'kaikake_before_511_'+Date.now()+'.db'));
+ db.prepare('VACUUM INTO ?').run(path.join(folder,'kaikake_before_512_'+Date.now()+'.db'));
 }
 db.exec(fs.readFileSync(path.join(ROOT,'schema.sql'),'utf8'));
 db.exec('PRAGMA foreign_keys=OFF');
 db.exec('BEGIN IMMEDIATE');
 try {
  const cols=db.prepare('PRAGMA table_info(invoices)').all().map(x=>x.name);
+ if(!cols.includes('arrival_pending')) db.exec('ALTER TABLE invoices ADD COLUMN arrival_pending INTEGER NOT NULL DEFAULT 0 CHECK(arrival_pending IN (0,1))');
  if(!cols.includes('difference_reason')) db.exec("ALTER TABLE invoices ADD COLUMN difference_reason TEXT NOT NULL DEFAULT ''");
  if(!cols.includes('settlement_method')) db.exec("ALTER TABLE invoices ADD COLUMN settlement_method TEXT NOT NULL DEFAULT 'transfer'");
  db.exec("CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY, category TEXT NOT NULL, page TEXT NOT NULL, content TEXT NOT NULL, version TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, done INTEGER NOT NULL DEFAULT 0)");
@@ -39,7 +42,7 @@ try {
  if(!db.prepare('PRAGMA table_info(payments)').all().some(x=>x.name==='advance_jpy'))
   db.exec('ALTER TABLE payments ADD COLUMN advance_jpy INTEGER CHECK(advance_jpy > 0)');
  if(db.prepare('PRAGMA foreign_key_check').all().length)throw Error('DB foreign key check failed');
- db.exec('INSERT OR IGNORE INTO schema_migrations(version) VALUES (400),(401),(403),(404),(408),(511)');
+ db.exec('INSERT OR IGNORE INTO schema_migrations(version) VALUES (400),(401),(403),(404),(408),(511),(512)');
  db.exec('COMMIT');
 } catch(e){db.exec('ROLLBACK');throw e;}
 db.exec('PRAGMA foreign_keys=ON');
@@ -132,7 +135,7 @@ async function start(){
  }
  server.listen(PORT,'127.0.0.1',()=>{
   const port=server.address().port;
-  console.log(`買掛管理 v0.5.11: http://127.0.0.1:${port}`);
+  console.log(`買掛管理 v0.5.12: http://127.0.0.1:${port}`);
   process.send?.({port});
  });
 }

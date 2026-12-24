@@ -1,11 +1,14 @@
 import { stages, reviewReason } from './workflow.js';
 
 function invoiceActions(i) {
-  const link = i.stage === 'review' && reviewReason(i) === '仕入差額あり' ? '差額を確認'
+  const partial = i.stage === 'partial';
+  const link = partial ? '追加入荷・完了' : i.stage === 'review' && reviewReason(i) === '仕入差額あり' ? '差額を確認'
     : i.stage === 'match' ? '照合する' : i.purchase_count ? '仕入を追加' : '仕入を探す';
-  const pay = i.stage === 'payable'
+  const pay = i.stage === 'payable' || (partial && i.settlement_method === 'advance' && i.remaining_minor > 0)
     ? '<button class="action recordPayment" data-id="' + i.id + '">支払を記録</button>' : '';
-  return pay + '<button class="linkInvoicePurchases ' + (i.stage === 'match' ? 'action' : '') +
+  const warning = partial && i.currency === 'JPY' && i.purchase_jpy !== (i.goods_minor ?? i.total_minor)
+    ? '<small class="subtext">仕入差額あり</small>' : '';
+  return warning + pay + '<button class="linkInvoicePurchases ' + (i.stage === 'match' ? 'action' : '') +
     '" data-id="' + i.id + '">' + link + '</button>';
 }
 
@@ -88,7 +91,7 @@ export function paymentTable(rows) {
     ['ID', '仕入先', '方法', '決済日', '金額', '未充当', '状態', '操作'],
     rows.map(
       (p) =>
-        `<tr><td>${p.id}</td><td>${esc(p.supplier_name)}</td><td>${esc(p.method)}</td><td>${p.payment_date}</td><td>${money(p.amount_minor, p.currency)}${p.advance_jpy ? '<small class="subtext">' + money(p.advance_jpy,'JPY') + '</small>' : ''}</td><td>${money(p.remaining_minor, p.currency)}</td><td>${p.status}</td><td>${p.status === 'active' ? `${p.method === 'advance' && p.currency !== 'JPY' ? `<button class="editYen" data-id="${p.id}">${p.advance_jpy ? '円額変更' : '円額登録'}</button>` : ''}<button class="cancelPayment" data-id="${p.id}">取消</button>` : ''}</td></tr>`,
+        `<tr><td>${p.id}</td><td>${esc(p.supplier_name)}</td><td>${esc(p.method)}</td><td>${p.payment_date}</td><td>${money(p.amount_minor, p.currency)}${p.advance_jpy ? '<small class="subtext">' + money(p.advance_jpy,'JPY') + '</small>' : ''}</td><td>${money(p.remaining_minor, p.currency)}</td><td>${p.status}</td><td>${p.status === 'active' ? `${p.method === 'advance' && p.currency !== 'JPY' ? `<button class="editYen" data-id="${p.id}">${p.advance_jpy ? '円額変更' : '円額登録'}</button>` : ''}${p.method === 'advance' && (p.currency === 'JPY' || p.advance_jpy) ? `<button class="distribute" data-id="${p.id}">円額配分</button>` : ''}<button class="cancelPayment"  data-id="${p.id}">取消</button>` : ''}</td></tr>`,
     ),
     ['id', 'supplier_name', 'method', 'payment_date', 'amount_minor', 'remaining_minor', 'status'],
   );
@@ -139,7 +142,7 @@ export function transferTable(rows) {
     const total = items.reduce((n, x) => n + x.remaining_minor, 0);
     let html = `<tr class="transfer-group" data-currency="${esc(currency)}"><td><input type="checkbox" class="groupCheck" data-ids="${items.map((x) => x.id).join(',')}"></td><td data-sort-value="${esc(payee)}"><strong>${esc(payee)}</strong></td><td data-sort-value="${esc(bank)}">${esc(bank)}</td><td data-sort-value="${esc(currency)}">${esc(currency)}</td><td data-sort-value="${total}">${money(total, currency)}</td></tr>`;
     for (const i of items)
-      html += `<tr data-currency="${esc(i.currency)}"><td><input type="checkbox" class="transferCheck" data-id="${i.id}"></td><td data-sort-value="${esc(i.invoice_number)}">${esc(i.invoice_number)}${i.needsReview ? ' <strong class="progressLabel review">要確認</strong>' : ''}</td><td data-sort-value="${esc(i.supplier_name)}">${esc(i.supplier_name)}</td><td data-sort-value="${esc(i.due_date)}">${i.due_date || '未設定'}</td><td data-sort-value="${i.remaining_minor}">${money(i.remaining_minor, i.currency)} <input class="transferAmount compact transfer-amount-input" data-id="${i.id}" aria-label="${esc(i.invoice_number)}の送金額" placeholder="全額（変更可）"></td></tr>`;
+      html += `<tr data-currency="${esc(i.currency)}"><td><input type="checkbox" class="transferCheck" data-id="${i.id}"></td><td data-sort-value="${esc(i.invoice_number)}">${esc(i.invoice_number)}${i.needsReview ? ` <strong class="progressLabel review">${esc(i.needsReview)}</strong>` : ''}</td><td data-sort-value="${esc(i.supplier_name)}">${esc(i.supplier_name)}</td><td data-sort-value="${esc(i.due_date)}">${i.due_date || '未設定'}</td><td data-sort-value="${i.remaining_minor}">${money(i.remaining_minor, i.currency)} <input class="transferAmount compact transfer-amount-input" data-id="${i.id}" aria-label="${esc(i.invoice_number)}の送金額" placeholder="全額（変更可）"></td></tr>`;
     sections.push(html);
   }
   return table(
