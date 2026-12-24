@@ -28,8 +28,8 @@ class PassiveView {
     return window.confirm(message);
   }
 
-  prompt(message) {
-    return window.prompt(message);
+  prompt(message, initial = '') {
+    return window.prompt(message, initial);
   }
 
   copy(text) {

@@ -169,7 +169,7 @@ body {
 .payment-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.payment-fields > :is(.supplier-picker, .payment-options) {
+.payment-fields > :is(.supplier-picker, .payment-options, #advanceYenField) {
   grid-column: 1 / -1;
 }
 .payment-allocation {

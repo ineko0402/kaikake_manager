@@ -88,7 +88,7 @@ export function paymentTable(rows) {
     ['ID', '仕入先', '方法', '決済日', '金額', '未充当', '状態', '操作'],
     rows.map(
       (p) =>
-        `<tr><td>${p.id}</td><td>${esc(p.supplier_name)}</td><td>${esc(p.method)}</td><td>${p.payment_date}</td><td>${money(p.amount_minor, p.currency)}</td><td>${money(p.remaining_minor, p.currency)}</td><td>${p.status}</td><td>${p.status === 'active' ? `<button class="cancelPayment" data-id="${p.id}">取消</button>` : ''}</td></tr>`,
+        `<tr><td>${p.id}</td><td>${esc(p.supplier_name)}</td><td>${esc(p.method)}</td><td>${p.payment_date}</td><td>${money(p.amount_minor, p.currency)}${p.advance_jpy ? '<small class="subtext">' + money(p.advance_jpy,'JPY') + '</small>' : ''}</td><td>${money(p.remaining_minor, p.currency)}</td><td>${p.status}</td><td>${p.status === 'active' ? `${p.method === 'advance' && p.currency !== 'JPY' ? `<button class="editYen" data-id="${p.id}">${p.advance_jpy ? '円額変更' : '円額登録'}</button>` : ''}<button class="cancelPayment" data-id="${p.id}">取消</button>` : ''}</td></tr>`,
     ),
     ['id', 'supplier_name', 'method', 'payment_date', 'amount_minor', 'remaining_minor', 'status'],
   );

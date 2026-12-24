@@ -95,6 +95,19 @@ export function transfers(component, model, today) {
     if (!date) return msg('実際の送金日を入力してください', true);
     try {
       const groups = remittanceGroups();
+      const advanceYen = {};
+      const advances = new Map();
+      for (const row of groups.flatMap(group => group.items)) {
+        if (row.settlement_method !== 'advance' || row.currency === 'JPY') continue;
+        const entry = advances.get(row.supplier_id) ?? { name:row.supplier_name, currency:row.currency, amount:0 };
+        entry.amount += row.amount;
+        advances.set(row.supplier_id, entry);
+      }
+      for (const [id, entry] of advances) {
+        const value = view.prompt(`${entry.name}　前払 ${money(entry.amount,entry.currency)}\n前払金（円）　後で登録する場合は空欄`);
+        if (value === null) return;
+        if (value.trim()) advanceYen[id] = value.trim();
+      }
       const totals = summarizeRemittance(groups);
       const lines = groups.map((group) => {
         const returns = group.items.filter((row) => row.amount < 0).reduce((sum, row) => sum + row.amount, 0);
@@ -108,6 +121,7 @@ export function transfers(component, model, today) {
             '',
             `対象INVOICE ${items.length}件`,
             ...lines,
+            ...Object.entries(advanceYen).map(([id,value]) => advances.get(Number(id)).name + '　前払金 ' + value + ' 円'),
             ...transferRows.filter(i => selected.has(i.id) && i.needsReview)
               .map(i => '要確認（仕入・金額・用途） ' + i.invoice_number),
             '',
@@ -121,6 +135,7 @@ export function transfers(component, model, today) {
       const d = await post('/api/transfers/confirm', {
         payment_date: date,
         items,
+        advance_yen: advanceYen,
         messages: collectRemittance(),
       });
       await refresh();

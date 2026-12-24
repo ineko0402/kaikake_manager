@@ -6,8 +6,13 @@ function presentArrivals(arrivals, detailed) {
   if (!arrivals.length) return '';
   const rows = arrivals.map(row => {
     const single = row.line_count === 1;
-    const difference = single && row.currency === 'JPY' ? row.amount_jpy - row.prepaid_minor : null;
+    const foreign = row.currency !== 'JPY';
+    const yen = foreign ? row.prepaid_jpy : row.prepaid_minor;
+    const difference = single && yen != null ? row.amount_jpy - yen : null;
+    const prepaid = money(row.prepaid_minor, row.currency) +
+      (foreign && yen != null ? '<small class="voucher-rate">' + money(yen, 'JPY') + '</small>' : '');
     const check = !single ? '複数明細・配分確認'
+      : foreign && row.needs_split ? '円額配分を確認'
       : difference ? '差額 ' + money(difference, 'JPY')
       : row.prepaid_minor !== row.total_minor ? '充当額を確認'
       : difference == null ? '前払円額を確認' : '差額なし';
@@ -16,7 +21,7 @@ function presentArrivals(arrivals, detailed) {
       return `<tr><td>${Number(row.purchase_date.slice(-2))}日</td>
         <td>${esc(row.supplier_code)}</td><td>${esc(row.supplier_name)}<small class="voucher-rate">${esc(row.invoice_number)}</small></td>
         <td class="voucher-amount">${money(row.amount_jpy, 'JPY')}</td>
-        <td class="voucher-amount">${single ? money(row.prepaid_minor, row.currency) : '—'}</td>
+        <td class="voucher-amount">${single ? prepaid : '—'}</td>
         <td class="voucher-alert">${warning}</td></tr>`;
     }
     const dates = row.payment_dates.split(',').sort().map(esc).join('<br>');
@@ -26,7 +31,7 @@ function presentArrivals(arrivals, detailed) {
       <td>${esc(row.order_number)}（枝番${row.branch_number}）</td>
       <td class="voucher-nowrap">${dates}</td>
       <td class="voucher-amount">${money(row.amount_jpy, 'JPY')}</td>
-      <td>${single ? money(row.prepaid_minor, row.currency) : '配分未確定'}<br>${check}</td>
+      <td>${single ? prepaid : '配分未確定'}<br>${check}</td>
     </tr>`;
   });
   if (!detailed) return `<h3>前払振替候補　${arrivals.length}件</h3>
@@ -43,6 +48,9 @@ function presentWorksheet(month, payments, arrivals, detailed) {
   const totals = new Map();
   const rows = payments.map((payment) => {
     const amount = (minor) => money(minor, payment.currency);
+    const booked = payment.method === 'advance' && payment.currency !== 'JPY'
+      ? '<small class="voucher-rate">' + (payment.advance_jpy ? money(payment.advance_jpy, 'JPY') : '円額未登録') + '</small>'
+      : '';
     totals.set(payment.currency, (totals.get(payment.currency) ?? 0) + payment.amount_minor);
     if (!detailed) {
       const numbers = [...new Set(payment.allocations.map(a => a.invoice_number))];
@@ -55,7 +63,7 @@ function presentWorksheet(month, payments, arrivals, detailed) {
           ${payment.payee_name !== payment.supplier_name ? '<small class="voucher-rate">支払先 ' + esc(payment.payee_name) + '</small>' : ''}
           ${flags ? '<small class="voucher-rate">' + flags + '</small>' : ''}</td>
         <td class="voucher-nowrap">${methods[payment.method]}</td>
-        <td class="voucher-amount">${amount(payment.amount_minor)}${unallocated}</td>
+        <td class="voucher-amount">${amount(payment.amount_minor)}${booked}${unallocated}</td>
         <td class="voucher-amount">${payment.purchase_jpy == null ? '—' : money(payment.purchase_jpy, 'JPY')}</td>
       </tr>`;
     }
@@ -81,7 +89,7 @@ function presentWorksheet(month, payments, arrivals, detailed) {
       <td class="voucher-nowrap">${Number(payment.payment_date.slice(-2))}日<small class="voucher-rate">#${payment.id}</small></td>
       <td>${esc(payment.supplier_code)}</td><td>${esc(payment.supplier_name)}${payee}${note}</td>
       <td class="voucher-nowrap">${esc(methods[payment.method])}</td>
-      <td class="voucher-nowrap voucher-amount">${esc(amount(payment.amount_minor))}</td>
+      <td class="voucher-nowrap voucher-amount">${esc(amount(payment.amount_minor))}${booked}</td>
       <td class="voucher-nowrap voucher-amount">${esc(purchaseAmount)}</td>
       <td>${details}${remaining}</td>
     </tr>`;

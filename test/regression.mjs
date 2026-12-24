@@ -25,6 +25,11 @@ try {
   execFileSync(process.execPath, [join(instance, 'restore-db.js'), 'kaikake_test.db']);
   execFileSync(process.execPath, [join(instance, 'backup-db.js')]);
 
+  if (!process.env.KAIKAKE_FIXTURE) {
+    const old = new DatabaseSync(join(instance,'data','kaikake.db'));
+    old.exec('ALTER TABLE payments DROP COLUMN advance_jpy; DELETE FROM schema_migrations WHERE version=511');
+    old.close();
+  }
   server = spawn(process.execPath, [join(instance, 'server.js')], {
     env: { ...process.env, PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
@@ -46,6 +51,7 @@ try {
     assert(response.ok, JSON.stringify(result));
     return result;
   }
+  if (!process.env.KAIKAKE_FIXTURE) assert((await api('backups')).some(name => name.startsWith('kaikake_before_511_')));
   const suppliers = await api('suppliers');
   assert.equal(suppliers.length, 4);
   const purchases = await api('purchases');
@@ -145,7 +151,7 @@ try {
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    assert.equal(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version, 408);
+    assert.equal(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version, 511);
   } finally {
     db.close();
   }
@@ -848,6 +854,37 @@ try {
     assert.equal(await preview.evaluate(() => window.previewCaptureStream.getTracks()[0].readyState), 'ended');
     assert.deepEqual(previewApiCalls, []);
     await preview.close();
+    await api('invoices', {
+      supplier_id:suppliers[0].id, invoice_number:'JPY-ENTRY', invoice_date:'2029-01-01',
+      settlement_method:'advance', due_date:'2029-01-02', total:'20',
+    });
+    const entry = await browser.newPage();
+    entry.setDefaultTimeout(7000);
+    await entry.goto(base);
+    await entry.locator('#invoiceTable tr').filter({hasText:'JPY-ENTRY'}).locator('.recordPayment').click();
+    await entry.locator('[name=advance_jpy]').fill('3,000');
+    entry.once('dialog', d => d.accept());
+    await entry.locator('#reviewPayment').click();
+    await entry.getByText(/決済 #.*登録しました/).waitFor();
+    assert((await api('payments')).some(p => p.advance_jpy === 3000 && p.amount_minor === 2000));
+    await entry.close();
+    const batchItems = [];
+    for (const number of ['BATCH-A','BATCH-B']) {
+      const inv = await api('invoices', {
+        supplier_id:suppliers[0].id, invoice_number:number, invoice_date:'2029-02-01',
+        settlement_method:'advance', due_date:'2029-02-02', total:'50',
+      });
+      batchItems.push({invoice_id:inv.id});
+    }
+    const batch = await api('transfers/confirm', {
+      payment_date:'2029-02-02',items:batchItems,advance_yen:{[suppliers[0].id]:15000},
+    });
+    const linked = await api('purchases/import', {text:'T001\tSPLIT-YEN\t2029-02-10\t7500'});
+    await api('invoices/'+batchItems[0].invoice_id+'/purchases',{purchase_ids:linked.ids});
+    const split = await api('payments/worksheet?include=arrivals&month=2029-02');
+    assert.equal(split.payments.find(p => p.id === batch.payments[0].payment_id).advance_jpy,15000);
+    assert.equal(split.arrivals[0].prepaid_jpy,null);
+    assert.equal(split.arrivals[0].needs_split,1);
     const order = await api('purchases/import', { text: 'T002\tPRICE-CHANGE\t2028-05-12\t152000' });
     const prepaid = await api('invoices', {
       supplier_id: advanceInvoice.supplier_id, invoice_number: 'EARLY-PAY',
@@ -871,6 +908,21 @@ try {
     assert.equal(await sheet.locator('tbody td').nth(1).innerText(), 'T002');
     assert.match(await sheet.innerText(), /差額 2,000 JPY/);
     assert.equal(await page.locator('#printVoucher').isEnabled(), true);
+    const usdPurchase = await api('purchases/import', {text:'T001\tUSD-YEN\t2028-07-10\t152000'});
+    const usdInvoice = await api('invoices', {
+      supplier_id:suppliers[0].id, invoice_number:'USD-BOOKED', invoice_date:'2028-06-10',
+      settlement_method:'advance', due_date:'2028-06-11', total:'1000', purchase_ids:usdPurchase.ids,
+    });
+    const usdPayment = await api('payments', {
+      method:'advance',supplier_id:suppliers[0].id, payment_date:'2028-06-11',
+      amount:'1000',advance_jpy:'150,000',allocations:[{invoice_id:usdInvoice.id,amount:'1000'}],
+    });
+    await page.locator('#voucherPreviewMonth').fill('2028-07');
+    await sheet.getByText('USD-BOOKED').waitFor();
+    assert.match(await sheet.innerText(), /150,000 JPY/);
+    assert.match(await sheet.innerText(), /差額 2,000 JPY/);
+    await api('payments/'+usdPayment.id+'/advance-yen',{advance_jpy:'151000'});
+    assert.equal((await api('payments/worksheet?include=arrivals&month=2028-07')).arrivals[0].prepaid_jpy,151000);
     await page.locator('#closeVoucher').click();
     await addAdvance('2028-05-12', '1000');
     assert.equal((await may()).arrivals[0].prepaid_minor, 150000);
@@ -883,6 +935,7 @@ try {
     assert.equal((await may()).arrivals[0].line_count, 2);
     const june = await api('payments/worksheet?include=arrivals&month=2028-06');
     assert.deepEqual(june.arrivals.map(x => x.amount_jpy), [200]);
+    assert.equal(june.payments.find(p => p.id === usdPayment.id).advance_jpy,151000);
 
     await page.locator('[data-page="backup"]').click();
     assert.equal(await page.locator('#backup > .panel').first().locator('#shutdownApp').isVisible(), true);
