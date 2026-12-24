@@ -1,12 +1,14 @@
 export const stages = {
   waiting: '仕入待ち',
   match: '照合待ち',
+  partial: '一部入荷',
   payable: '送金待ち',
   review: '要確認',
   done: '完了',
 };
 
 export function stageOf(i) {
+  if (i.arrival_pending) return 'partial';
   if (i.usage_class === 'undetermined' || i.remaining_minor < 0) return 'review';
   if (i.usage_class === 'purchase') {
     if (!i.purchase_count) {

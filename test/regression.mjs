@@ -1,3 +1,4 @@
+import { checkSettlement } from './settlement.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -27,7 +28,7 @@ try {
 
   if (!process.env.KAIKAKE_FIXTURE) {
     const old = new DatabaseSync(join(instance,'data','kaikake.db'));
-    old.exec('ALTER TABLE payments DROP COLUMN advance_jpy; DELETE FROM schema_migrations WHERE version=511');
+    old.exec('ALTER TABLE invoices DROP COLUMN arrival_pending; DROP TABLE advance_distribution; DROP TABLE voucher_marks; DELETE FROM schema_migrations WHERE version=512');
     old.close();
   }
   server = spawn(process.execPath, [join(instance, 'server.js')], {
@@ -51,7 +52,7 @@ try {
     assert(response.ok, JSON.stringify(result));
     return result;
   }
-  if (!process.env.KAIKAKE_FIXTURE) assert((await api('backups')).some(name => name.startsWith('kaikake_before_511_')));
+  if (!process.env.KAIKAKE_FIXTURE) assert((await api('backups')).some(name => name.startsWith('kaikake_before_512_')));
   const suppliers = await api('suppliers');
   assert.equal(suppliers.length, 4);
   const purchases = await api('purchases');
@@ -151,12 +152,13 @@ try {
   try {
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    assert.equal(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version, 511);
+    assert.equal(db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get().version, 512);
   } finally {
     db.close();
   }
   console.log('API, DB compatibility, backup and restore passed');
 
+  if (!process.env.KAIKAKE_PLAYWRIGHT) await checkSettlement(api,advanceInvoice.supplier_id);
   if (process.env.KAIKAKE_PLAYWRIGHT) {
     const { chromium } = createRequire(import.meta.url)(process.env.KAIKAKE_PLAYWRIGHT);
     browser = await chromium.launch({ executablePath: process.env.KAIKAKE_CHROMIUM });
@@ -522,6 +524,14 @@ try {
     await page.locator('#month').fill('2027-01');
     const unpaid = page.locator('#transferTable tr').filter({ hasText: 'TEST-UNPAID' });
     assert.equal(await page.locator('#transferReview').isVisible(), false);
+    await page.locator('#selectAllTransfers').click();
+    assert.equal(await unpaid.locator('.transferCheck').isChecked(), false);
+    assert.match(await page.locator('#transferExclusions').innerText(), /未照合/);
+    await page.locator('#clearTransfers').click();
+    await unpaid.locator('xpath=ancestor::tbody').locator('.groupCheck').click();
+    assert.equal(await unpaid.locator('.transferCheck').isChecked(), false);
+    await page.locator('#clearTransfers').click();
+    page.once('dialog', d => d.accept());
     await unpaid.locator('input[type=checkbox]').check();
     assert.equal(await page.locator('#transferReview').isVisible(), true);
     assert.match(await page.locator('#transferSelectionSummary').innerText(), /選択 1件.*60\.00 USD/);
@@ -644,9 +654,18 @@ try {
     await page.getByRole('checkbox', { name: 'CHECK-ARRIVAL 枝番1' }).check();
     await sortColumn('#invoiceArrivalChoices', 'amount_jpy');
     assert.equal(await page.getByRole('checkbox', { name: 'CHECK-ARRIVAL 枝番1' }).isChecked(), true);
+    await page.locator('#pendingArrival').check();
     await page.locator('#linkArrival').click();
     await page.getByText('仕入明細 1件を紐付けました').waitFor();
     assert.equal(await advanceRow.locator('td').nth(3).innerText(), '2件');
+    await page.locator('#stageButtons [data-stage=partial]').click();
+    await advanceRow.locator('.partial').waitFor();
+    await advanceRow.locator('.linkInvoicePurchases').click();
+    await page.locator('#pendingArrival').uncheck();
+    await page.locator('#linkArrival').click();
+    await page.getByText('入荷状況を更新しました').waitFor();
+    await page.locator('#stageButtons [data-stage=""]').click();
+    await advanceRow.locator('.review').waitFor();
     await page.getByRole('button', { name: '新しいINVOICE', exact: true }).click();
     await page.goBack();
     await page.locator('#invoices .tabs button.active').filter({ hasText: '登録済みINVOICE' }).waitFor();
@@ -921,7 +940,23 @@ try {
     await sheet.getByText('USD-BOOKED').waitFor();
     assert.match(await sheet.innerText(), /150,000 JPY/);
     assert.match(await sheet.innerText(), /差額 2,000 JPY/);
+    await sheet.locator('.voucher-mark.open').click();
+    await sheet.locator('.voucher-mark.posted').waitFor();
+    await page.locator('#postingFilter').selectOption('open');
+    assert.equal(await sheet.locator('tbody tr').count(),0);
+    await page.locator('#postingFilter').selectOption('');
     await api('payments/'+usdPayment.id+'/advance-yen',{advance_jpy:'151000'});
+    await page.locator('#voucherPreviewMonth').fill('2028-06');
+    await sheet.locator('.voucher-mark.open').first().waitFor();
+    await page.locator('#voucherPreviewMonth').fill('2028-07');
+    await sheet.locator('.voucher-mark.changed').waitFor();
+    await detail.check();
+    assert.match(await sheet.innerText(), /転記時.*150,000 JPY/);
+    await sheet.locator('.distribute').click();
+    await page.locator('#distributionLines input').fill('149000');
+    assert.match(await page.locator('#distributionTotals').innerText(),/残り 2,000 JPY/);
+    await page.locator('#distributionForm button[type=submit]').click();
+    await sheet.getByText(/差額 3,000 JPY/).waitFor();
     assert.equal((await api('payments/worksheet?include=arrivals&month=2028-07')).arrivals[0].prepaid_jpy,151000);
     await page.locator('#closeVoucher').click();
     await addAdvance('2028-05-12', '1000');
@@ -937,6 +972,7 @@ try {
     assert.deepEqual(june.arrivals.map(x => x.amount_jpy), [200]);
     assert.equal(june.payments.find(p => p.id === usdPayment.id).advance_jpy,151000);
 
+    await checkSettlement(api,advanceInvoice.supplier_id);
     await page.locator('[data-page="backup"]').click();
     assert.equal(await page.locator('#backup > .panel').first().locator('#shutdownApp').isVisible(), true);
     assert.equal((await fetch(base + '/api/shutdown', { method: 'POST' })).status, 403);

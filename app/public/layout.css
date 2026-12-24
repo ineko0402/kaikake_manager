@@ -589,3 +589,18 @@ body {
     bottom: max(16px, env(safe-area-inset-bottom));
   }
 }
+
+#distributionDialog { width:min(540px,92vw); max-height:88vh }
+#distributionLines { max-height:44vh; overflow:auto }
+#distributionLines label { display:block; padding:10px 0; border-bottom:1px solid var(--color-border) }
+#distributionLines input { display:block; width:100%; margin-top:5px }
+#distributionStatus, #postingError { color:var(--color-error) }
+#voucherSheet :is(.voucher-mark,.distribute) { display:block; min-height:26px; padding:3px 6px; font-size:12px; margin-top:4px }
+#voucherSheet .posted { color:#126545; background:#e6f6ed }
+#voucherSheet .changed { color:#92330d; background:#fff2dd }
+#transferExclusions:empty { display:none }
+#transferExclusions { color:#903c10 }
+@media print {
+  #voucherSheet .distribute, #voucherSheet [data-removed] { display:none }
+  #voucherSheet .voucher-mark { padding:0; min-height:0; color:black; font-size:inherit; border:0 }
+}
