@@ -184,6 +184,21 @@ try {
     await page.getByRole('button', { name: '仕入明細', exact: true }).click();
     const purchaseGrid = page.locator('#purchaseTable');
     await purchaseGrid.locator('th[aria-sort=descending] [data-sort-key=purchase_date]').waitFor();
+    async function assertFloating(button) {
+      const position = () => button.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return [getComputedStyle(el).position, r.width, r.height, innerWidth - r.right, innerHeight - r.bottom];
+      });
+      const before = await position();
+      assert.deepEqual(before.slice(0, 3), ['fixed', 56, 56]);
+      assert(before[3] > 0 && before[3] <= 40 && before[4] > 0 && before[4] <= 40);
+      await page.locator('main').evaluate(el => el.scrollTop = el.scrollHeight);
+      assert.deepEqual(await position(), before);
+      await page.locator('main').evaluate(el => el.scrollTop = 0);
+    }
+    await purchaseGrid.locator('.editPurchase').first().click();
+    await assertFloating(page.locator('#purchaseEditActions button'));
+    await page.locator('#purchaseEditPanel').getByText('閉じる').click();
     const amountHeader = purchaseGrid.locator('[data-sort-key=amount_jpy]');
     const readAmounts = () =>
       purchaseGrid
@@ -333,7 +348,8 @@ try {
     const detail = page.locator('#voucherDetail');
     assert.equal(await detail.isChecked(), false);
     assert.doesNotMatch(await sheet.innerText(), /参考 150|分割決済/);
-    assert.equal(await sheet.locator('th').count(), 5);
+    assert.equal(await sheet.locator('th').count(), 6);
+    assert.equal(await sheet.locator('th').nth(1).locator('button').getAttribute('data-sort-key'), 'supplier_code');
     await detail.check();
     assert.match(await sheet.innerText(), /参考 150 円 \/ USD/);
     assert.equal(await sheet.locator('table').first().locator('tbody tr').count(), 3);
@@ -341,16 +357,17 @@ try {
     await sortColumn('#voucherSheet', 'purchase_jpy');
     assert.deepEqual(
       (await ledger.locator('th button').allTextContents())
-        .slice(3, 5)
+        .slice(4, 6)
         .map((label) => label.replace(/ [↕↑↓]$/, '')),
       ['決済額', '仕入額（円）'],
     );
     const transferRow = ledger.locator('tbody tr').filter({ hasText: 'TEST-PARTIAL' });
-    assert.equal(await transferRow.locator('td').nth(4).innerText(), '27,000 JPY');
+    assert.equal(await transferRow.locator('td').nth(1).innerText(), 'T001');
+    assert.equal(await transferRow.locator('td').nth(5).innerText(), '27,000 JPY');
     assert.equal(
       await transferRow
         .locator('td')
-        .nth(2)
+        .nth(3)
         .evaluate((cell) => getComputedStyle(cell).whiteSpace),
       'nowrap',
     );
@@ -486,6 +503,7 @@ try {
     await frame.locator('#list button').first().click();
     assert.match(await frame.locator('#editorTitle').innerText(), /T001/);
     await frame.locator('#form [name=message_prefix]').fill('CHECK ');
+    await assertFloating(page.locator('#save'));
     await frame.locator('#save').click();
     await frame.getByText('保存しました', { exact: true }).waitFor();
     assert.equal((await api('suppliers')).find((row) => row.id === suppliers[0].id).message_prefix, 'CHECK');
@@ -676,6 +694,7 @@ try {
     assert.equal(await regular.getByRole('button', { name: '月別転記用紙' }).isVisible(), true);
     await regular.getByRole('button', { name: '仕入を取り込む' }).click();
     await page.locator('#paste').fill('T001\tFLOW-PURCHASE\t2025-07-15\t1500');
+    await assertFloating(page.locator('#import'));
     await page.locator('#import').click();
     await page.getByText('1件登録しました', { exact: true }).waitFor();
     await page.locator('[data-page="workflow"]').click();
@@ -849,6 +868,7 @@ try {
     await page.locator('#voucherPreviewMonth').fill('2028-05');
     await detail.uncheck();
     await sheet.getByText('前払振替候補', { exact: false }).waitFor();
+    assert.equal(await sheet.locator('tbody td').nth(1).innerText(), 'T002');
     assert.match(await sheet.innerText(), /差額 2,000 JPY/);
     assert.equal(await page.locator('#printVoucher').isEnabled(), true);
     await page.locator('#closeVoucher').click();

@@ -14,7 +14,7 @@ function presentArrivals(arrivals, detailed) {
     if (!detailed) {
       const warning = !single ? '配分確認' : difference === 0 && row.prepaid_minor === row.total_minor ? '' : check;
       return `<tr><td>${Number(row.purchase_date.slice(-2))}日</td>
-        <td>${esc(row.supplier_name)}<small class="voucher-rate">${esc(row.invoice_number)}</small></td>
+        <td>${esc(row.supplier_code)}</td><td>${esc(row.supplier_name)}<small class="voucher-rate">${esc(row.invoice_number)}</small></td>
         <td class="voucher-amount">${money(row.amount_jpy, 'JPY')}</td>
         <td class="voucher-amount">${single ? money(row.prepaid_minor, row.currency) : '—'}</td>
         <td class="voucher-alert">${warning}</td></tr>`;
@@ -22,7 +22,7 @@ function presentArrivals(arrivals, detailed) {
     const dates = row.payment_dates.split(',').sort().map(esc).join('<br>');
     return `<tr>
       <td>${Number(row.purchase_date.slice(-2))}日</td>
-      <td>${esc(row.supplier_code)} ${esc(row.supplier_name)}<br>${esc(row.invoice_number)}</td>
+      <td>${esc(row.supplier_code)}</td><td>${esc(row.supplier_name)}<br>${esc(row.invoice_number)}</td>
       <td>${esc(row.order_number)}（枝番${row.branch_number}）</td>
       <td class="voucher-nowrap">${dates}</td>
       <td class="voucher-amount">${money(row.amount_jpy, 'JPY')}</td>
@@ -31,10 +31,10 @@ function presentArrivals(arrivals, detailed) {
   });
   if (!detailed) return `<h3>前払振替候補　${arrivals.length}件</h3>
     <p>借方　買掛金　／　貸方　前払金</p>
-    ${table(['仕入日', '仕入先', '仕入額', '前払充当額', '確認'], rows)}`;
+    ${table(['仕入日', 'コード', '仕入先', '仕入額', '前払充当額', '確認'], rows)}`;
   return `<h3>前払振替候補　${rows.length}件（仕入日基準）</h3>
     <p>借方　買掛金 ／ 貸方　前払金　　当月の決済額合計には含みません。</p>
-    ${table(['仕入日', '仕入先・INVOICE', '発注番号', '前払日', '仕入額', '前払充当額・確認'], rows)}
+    ${table(['仕入日', 'コード', '仕入先・INVOICE', '発注番号', '前払日', '仕入額', '前払充当額・確認'], rows)}
     <p>仕入日より前の前払分を表示。仕入額は元帳の金額です。振替額は前払金の帳簿残高と照合し、差額は発注内容と追加出金の有無を確認してください。</p>`;
 }
 
@@ -51,7 +51,7 @@ function presentWorksheet(month, payments, arrivals, detailed) {
       const flags = [payment.expenses.length && '費用あり', payment.note && '備考あり'].filter(Boolean).join('・');
       return `<tr>
         <td>${Number(payment.payment_date.slice(-2))}日</td>
-        <td>${esc(payment.supplier_name)}<small class="voucher-rate">${numbers.map(esc).join(' ／ ')}</small>
+        <td>${esc(payment.supplier_code)}</td><td>${esc(payment.supplier_name)}<small class="voucher-rate">${numbers.map(esc).join(' ／ ')}</small>
           ${payment.payee_name !== payment.supplier_name ? '<small class="voucher-rate">支払先 ' + esc(payment.payee_name) + '</small>' : ''}
           ${flags ? '<small class="voucher-rate">' + flags + '</small>' : ''}</td>
         <td class="voucher-nowrap">${methods[payment.method]}</td>
@@ -79,7 +79,7 @@ function presentWorksheet(month, payments, arrivals, detailed) {
     const purchaseAmount = payment.purchase_jpy == null ? '—' : money(payment.purchase_jpy, 'JPY');
     return `<tr>
       <td class="voucher-nowrap">${Number(payment.payment_date.slice(-2))}日<small class="voucher-rate">#${payment.id}</small></td>
-      <td>${esc(payment.supplier_code)} ${esc(payment.supplier_name)}${payee}${note}</td>
+      <td>${esc(payment.supplier_code)}</td><td>${esc(payment.supplier_name)}${payee}${note}</td>
       <td class="voucher-nowrap">${esc(methods[payment.method])}</td>
       <td class="voucher-nowrap voucher-amount">${esc(amount(payment.amount_minor))}</td>
       <td class="voucher-nowrap voucher-amount">${esc(purchaseAmount)}</td>
@@ -90,16 +90,17 @@ function presentWorksheet(month, payments, arrivals, detailed) {
   const [year, mm] = month.split('-');
   if (!detailed) return `
     <h3>${esc(year)}年${Number(mm)}月　決済 ${payments.length}件</h3>
-    ${payments.length ? table(['日', '仕入先', '区分', '決済額', '仕入額（参考）'], rows,
-      ['payment_date', 'supplier_code', 'method', 'amount_minor', 'purchase_jpy']) +
+    ${payments.length ? table(['日', 'コード', '仕入先', '区分', '決済額', '仕入額（参考）'], rows,
+      ['payment_date', 'supplier_code', 'supplier_name', 'method', 'amount_minor', 'purchase_jpy']) +
       '<p class="voucher-amount">合計（相殺含む）　' + esc(totalText) + '</p>' : ''}
     ${presentArrivals(arrivals, false)}`;
   return `
     <p>${esc(year)}年${Number(mm)}月　決済 ${payments.length}件</p>
     ${payments.length ? `<p>記録通貨別の決済額合計（相殺を含む）　${esc(totalText)}</p>
-    ${table(['決済日・ID', '仕入先', '方法', '決済額', '仕入額（円）', 'INVOICE・充当額'], rows, [
+    ${table(['決済日・ID', 'コード', '仕入先', '方法', '決済額', '仕入額（円）', 'INVOICE・充当額'], rows, [
       'payment_date',
       'supplier_code',
+      'supplier_name',
       'method',
       'amount_minor',
       'purchase_jpy',
