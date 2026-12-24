@@ -2,7 +2,7 @@ import { tableSort } from './sorting.js';
 import { api } from './api.js';
 import { esc, invoiceReferenceRate, money, table } from './presenter.js';
 
-function presentArrivals(arrivals) {
+function presentArrivals(arrivals, detailed) {
   if (!arrivals.length) return '';
   const rows = arrivals.map(row => {
     const single = row.line_count === 1;
@@ -11,6 +11,14 @@ function presentArrivals(arrivals) {
       : difference ? '差額 ' + money(difference, 'JPY')
       : row.prepaid_minor !== row.total_minor ? '充当額を確認'
       : difference == null ? '前払円額を確認' : '差額なし';
+    if (!detailed) {
+      const warning = !single ? '配分確認' : difference === 0 && row.prepaid_minor === row.total_minor ? '' : check;
+      return `<tr><td>${Number(row.purchase_date.slice(-2))}日</td>
+        <td>${esc(row.supplier_name)}<small class="voucher-rate">${esc(row.invoice_number)}</small></td>
+        <td class="voucher-amount">${money(row.amount_jpy, 'JPY')}</td>
+        <td class="voucher-amount">${single ? money(row.prepaid_minor, row.currency) : '—'}</td>
+        <td class="voucher-alert">${warning}</td></tr>`;
+    }
     const dates = row.payment_dates.split(',').sort().map(esc).join('<br>');
     return `<tr>
       <td>${Number(row.purchase_date.slice(-2))}日</td>
@@ -21,18 +29,36 @@ function presentArrivals(arrivals) {
       <td>${single ? money(row.prepaid_minor, row.currency) : '配分未確定'}<br>${check}</td>
     </tr>`;
   });
+  if (!detailed) return `<h3>前払振替候補　${arrivals.length}件</h3>
+    <p>借方　買掛金　／　貸方　前払金</p>
+    ${table(['仕入日', '仕入先', '仕入額', '前払充当額', '確認'], rows)}`;
   return `<h3>前払振替候補　${rows.length}件（仕入日基準）</h3>
     <p>借方　買掛金 ／ 貸方　前払金　　当月の決済額合計には含みません。</p>
     ${table(['仕入日', '仕入先・INVOICE', '発注番号', '前払日', '仕入額', '前払充当額・確認'], rows)}
     <p>仕入日より前の前払分を表示。仕入額は元帳の金額です。振替額は前払金の帳簿残高と照合し、差額は発注内容と追加出金の有無を確認してください。</p>`;
 }
 
-function presentWorksheet(month, payments, arrivals) {
+function presentWorksheet(month, payments, arrivals, detailed) {
   const methods = { transfer: '通常送金', advance: '前払', offset: '売掛相殺' };
   const totals = new Map();
   const rows = payments.map((payment) => {
     const amount = (minor) => money(minor, payment.currency);
     totals.set(payment.currency, (totals.get(payment.currency) ?? 0) + payment.amount_minor);
+    if (!detailed) {
+      const numbers = [...new Set(payment.allocations.map(a => a.invoice_number))];
+      const unallocated = payment.method === 'advance' && payment.remaining_minor
+        ? `<small class="voucher-rate voucher-alert">未充当 ${amount(payment.remaining_minor)}</small>` : '';
+      const flags = [payment.expenses.length && '費用あり', payment.note && '備考あり'].filter(Boolean).join('・');
+      return `<tr>
+        <td>${Number(payment.payment_date.slice(-2))}日</td>
+        <td>${esc(payment.supplier_name)}<small class="voucher-rate">${numbers.map(esc).join(' ／ ')}</small>
+          ${payment.payee_name !== payment.supplier_name ? '<small class="voucher-rate">支払先 ' + esc(payment.payee_name) + '</small>' : ''}
+          ${flags ? '<small class="voucher-rate">' + flags + '</small>' : ''}</td>
+        <td class="voucher-nowrap">${methods[payment.method]}</td>
+        <td class="voucher-amount">${amount(payment.amount_minor)}${unallocated}</td>
+        <td class="voucher-amount">${payment.purchase_jpy == null ? '—' : money(payment.purchase_jpy, 'JPY')}</td>
+      </tr>`;
+    }
     const allocations = payment.allocations.map((row) => {
       const rate = invoiceReferenceRate(row.invoice_jpy, row.invoice_total_minor, row.invoice_currency);
       return `<div>${esc(row.invoice_number)}　${esc(row.allocation_date)}　${esc(amount(row.amount_minor))}${
@@ -62,6 +88,12 @@ function presentWorksheet(month, payments, arrivals) {
   });
   const totalText = [...totals].map(([currency, total]) => money(total, currency)).join(' ／ ');
   const [year, mm] = month.split('-');
+  if (!detailed) return `
+    <h3>${esc(year)}年${Number(mm)}月　決済 ${payments.length}件</h3>
+    ${payments.length ? table(['日', '仕入先', '区分', '決済額', '仕入額（参考）'], rows,
+      ['payment_date', 'supplier_code', 'method', 'amount_minor', 'purchase_jpy']) +
+      '<p class="voucher-amount">合計（相殺含む）　' + esc(totalText) + '</p>' : ''}
+    ${presentArrivals(arrivals, false)}`;
   return `
     <p>${esc(year)}年${Number(mm)}月　決済 ${payments.length}件</p>
     ${payments.length ? `<p>記録通貨別の決済額合計（相殺を含む）　${esc(totalText)}</p>
@@ -74,7 +106,7 @@ function presentWorksheet(month, payments, arrivals) {
       'first_invoice',
     ])}
     <p>仕入額は充当先のINVOICEに紐付く円合計です。分割決済では同じ仕入額が別の決済行にも載ります。</p>` : ''}
-    ${presentArrivals(arrivals)}
+    ${presentArrivals(arrivals, true)}
 `;
 }
 
@@ -83,6 +115,7 @@ export function voucherWorksheet(root, today) {
   const sheet = root.child('voucherWorksheet', dialog);
   const view = sheet.view;
   const month = view.find('voucherPreviewMonth');
+  const detail = view.find('voucherDetail');
   const print = view.find('printVoucher');
   const currentMonth = today.slice(0, 7);
   root.view.find('voucherMonth').value = currentMonth;
@@ -92,7 +125,7 @@ export function voucherWorksheet(root, today) {
   const sort = tableSort(sheet, view.find('voucherSheet'), render, 'payment_date');
 
   function render() {
-    view.render({ voucherSheet: { html: presentWorksheet(month.value, sort.rows(rows), arrivals) } });
+    view.render({ voucherSheet: { html: presentWorksheet(month.value, sort.rows(rows), arrivals, detail.checked) } });
     sort.mark();
   }
 
@@ -138,6 +171,9 @@ export function voucherWorksheet(root, today) {
       return loadMonth();
     });
   }
+  sheet.on(detail, 'change', 'toggleVoucherDetail', () => {
+    if (!print.disabled) render();
+  });
   sheet.on(month, 'change', 'changeVoucherMonth', loadMonth);
   sheet.on(view.find('closeVoucher'), 'click', 'closeVoucher', () => dialog.close());
   sheet.on(print, 'click', 'printVoucher', () => view.print());

@@ -330,6 +330,11 @@ try {
     assert.match(await sheet.innerText(), /TEST-RETURN-USED/);
     assert.match(await sheet.innerText(), /80\.00 USD/);
     assert.match(await sheet.innerText(), /2026年11月　決済 3件/);
+    const detail = page.locator('#voucherDetail');
+    assert.equal(await detail.isChecked(), false);
+    assert.doesNotMatch(await sheet.innerText(), /参考 150|分割決済/);
+    assert.equal(await sheet.locator('th').count(), 5);
+    await detail.check();
     assert.match(await sheet.innerText(), /参考 150 円 \/ USD/);
     assert.equal(await sheet.locator('table').first().locator('tbody tr').count(), 3);
     const ledger = sheet.locator('table').first();
@@ -842,6 +847,7 @@ try {
     await page.locator('[data-page="dashboard"]').click();
     await page.locator('#dashboard [data-voucher]:visible').first().click();
     await page.locator('#voucherPreviewMonth').fill('2028-05');
+    await detail.uncheck();
     await sheet.getByText('前払振替候補', { exact: false }).waitFor();
     assert.match(await sheet.innerText(), /差額 2,000 JPY/);
     assert.equal(await page.locator('#printVoucher').isEnabled(), true);

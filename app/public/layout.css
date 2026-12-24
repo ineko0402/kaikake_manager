@@ -527,3 +527,21 @@ body {
 #invoiceTable td:nth-child(5), #invoiceTable td:nth-child(8) { white-space:nowrap }
 #invoiceTable button { margin:2px; padding:5px 8px }
 #invoiceTable .pill, #invoiceTable td:nth-child(6), #invoiceTable td:nth-child(7) { white-space:nowrap }
+
+#voucherDialog:not(:has(#voucherDetail:checked)) #voucherSheet {
+  font-variant-numeric: tabular-nums;
+  line-height:1.5;
+}
+#voucherSheet h3 { break-after:avoid; margin:1em 0 .4em; font-size:1.05em }
+#voucherDialog:not(:has(#voucherDetail:checked)) #voucherSheet td {
+  padding:.65em .45em;
+  vertical-align:top;
+}
+#voucherDialog:not(:has(#voucherDetail:checked)) .voucher-rate { font-size:.88em; color:#495768 }
+#voucherSheet .voucher-amount { white-space:nowrap; font-weight:600 }
+#voucherSheet .voucher-alert { color:#8a3909; font-weight:700 }
+#voucherDialog:not(:has(#voucherDetail:checked)) th:nth-child(4),
+#voucherDialog:not(:has(#voucherDetail:checked)) th:nth-child(5):has(button) { text-align:right }
+@media screen {
+  #voucherSheet tbody tr:hover { background:#eef7fa }
+}
