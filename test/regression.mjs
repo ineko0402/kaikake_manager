@@ -170,6 +170,10 @@ try {
         /^(ascending|descending)$/,
       );
     }
+    await page.locator('#invoices.active #invoiceTable tbody tr').first().waitFor();
+    await page.locator('#stageButtons [data-stage=waiting]').click();
+    await page.locator('#stageButtons [data-stage=""]').click();
+    await page.locator('[data-page="dashboard"]').click();
     await page.locator('#dashboard summary').click();
     await sortColumn('#dashboardTable', 'remaining_minor');
 
@@ -199,6 +203,7 @@ try {
     await purchaseFilters.getByRole('button', { name: '解除', exact: true }).click();
     await purchaseGrid.locator('th[aria-sort=descending] [data-sort-key=purchase_date]').waitFor();
     await page.locator('[data-page="invoices"]').click();
+    await page.locator('#invoices .tabs button').first().click();
     const purchaseDetails = page.locator('#invoicePurchaseDetails');
     for (const width of [950, 960, 640, 390]) {
       await page.setViewportSize({ width, height: 720 });
@@ -652,6 +657,9 @@ try {
     await supplierSearch.fill('T001');
     await page.getByRole('option', { name: 'T001 テスト商事', exact: true }).click();
     assert.equal(await page.locator('#invoiceForm [name=settlement_method]').inputValue(), 'advance');
+    await page.locator('#invoiceNumber').fill('');
+    await page.locator('#temporaryNumber').click();
+    assert.match(await page.locator('#invoiceNumber').inputValue(), /^仮-/);
     await page.locator('[data-page="workflow"]').click();
     await page.getByRole('button', { name: '前払を登録' }).click();
     assert.equal(await page.locator('#paymentForm [name=method]').inputValue(), 'advance');
@@ -728,6 +736,27 @@ try {
     await page.getByRole('button', { name: '追加処理', exact: true }).click();
     await page.getByText(/追加処理 #.*登録しました/).waitFor();
     assert.equal((await api('invoices')).find((row) => row.id === chargeTarget.id).remaining_minor, 99);
+
+    // Pay the remaining advance directly, then track outstanding purchases.
+    const quick = await browser.newPage();
+    quick.setDefaultTimeout(6000);
+    quick.on('pageerror', e => issues.push(e.message));
+    await quick.goto(base);
+    const targetRow = quick.locator('#invoiceTable tr').filter({ hasText: 'CHECK-ADVANCE-TARGET' });
+    await quick.locator('#stageButtons [data-stage=payable]').click();
+    await targetRow.locator('.recordPayment').click();
+    await quick.locator('#payments.active').waitFor();
+    assert.equal(await quick.locator('#paymentForm [name=method]').inputValue(), 'advance');
+    assert.equal(await quick.locator('#paymentForm [name=amount]').inputValue(), '99');
+    assert.equal(await quick.locator('.allocCheck:checked').count(), 1);
+    quick.once('dialog', dialog => dialog.accept());
+    await quick.locator('#reviewPayment').click();
+    await quick.getByText(/決済 #.*登録しました/).waitFor();
+    await quick.locator('[data-page=invoices]').click();
+    await quick.locator('#stageButtons [data-stage=""]').click();
+    await targetRow.getByText('決済済').waitFor();
+    assert.match(await targetRow.locator('.progressLabel').innerText(), /仕入待ち|照合待ち/);
+    await quick.close();
 
     const preview = await browser.newPage();
     const previewApiCalls = [];

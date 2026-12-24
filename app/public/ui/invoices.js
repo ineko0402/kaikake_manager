@@ -1,3 +1,4 @@
+import { stages } from './workflow.js';
 import { compareRows, markSort, tableSort } from './sorting.js';
 import { supplierPicker } from './supplierpicker.js';
 import { inPeriod, updatePeriodControls } from './filters.js';
@@ -10,6 +11,18 @@ export function invoices(component, model, today, filterStates) {
   const $ = (id) => view.find(id);
   const values = (form) => view.readForm(form);
   const form = $('invoiceForm');
+  for (const stage of ['', ...Object.keys(stages)]) {
+    const button = view.create('button');
+    button.dataset.stage = stage;
+    component.on(button, 'click', 'selectStage', () => {
+      const st = filterStates.invoiceTable;
+      st.status.value = stage;
+      st.period.value = 'all';
+      st.search.value = st.method.value = '';
+      component.emit('filter');
+    });
+    $('stageButtons').append(button);
+  }
   const supplier = supplierPicker(
     component,
     $('invoiceSupplierPicker'),
@@ -149,7 +162,37 @@ export function invoices(component, model, today, filterStates) {
       linkArrival: { disabled: !rows.length },
     });
     arrivalSort.mark();
+    showMatch(invoice);
   }
+  function showMatch(invoice) {
+    const selected = new Set(Array.from($('invoiceArrivalChoices').querySelectorAll('input:checked'), x => Number(x.value)));
+    const sum = model.purchases.reduce((n, p) => n + (selected.has(p.id) ? p.amount_jpy : 0), invoice.purchase_jpy ?? 0);
+    const target = invoice.goods_minor ?? invoice.total_minor;
+    const label = invoice.goods_minor == null ? '請求総額' : '商品代金';
+    const comparison = invoice.currency === 'JPY'
+      ? '差額（書類 − 仕入） ' + money(target - sum, 'JPY')
+      : '通貨が異なるため、明細を確認してください';
+    $('matchSummary').textContent = invoice.supplier_name + ' ｜ ' + label + ' ' + money(target, invoice.currency)
+      + ' ｜ 仕入合計（紐付け済みを含む） ' + money(sum, 'JPY') + ' ｜ ' + comparison;
+  }
+  component.on($('invoiceArrivalChoices'), 'change', 'comparePurchases', () => {
+    const invoice = model.invoices.find(i => i.id === arrivalId);
+    if (invoice) showMatch(invoice);
+  });
+  function syncNumberField() {
+    const advance = form.elements.settlement_method.value === 'advance';
+    $('temporaryNumber').hidden = !advance;
+    form.elements.invoice_number.placeholder = advance ? '書類番号または仮番号' : '';
+    form.elements.due_date.required = advance;
+    form.elements.due_date.title = advance ? '前払予定日を指定してください' : '';
+  }
+  component.on($('temporaryNumber'), 'click', 'temporaryNumber', () => {
+    if (form.elements.invoice_number.value && !view.confirm('入力済みの番号を仮番号に置き換えますか？')) return;
+    form.elements.invoice_number.value = '仮-' + Date.now();
+    saveStatus('正式な番号が届いたら、登録済みINVOICEの編集で変更できます');
+  });
+  component.on(form.elements.settlement_method, 'change', 'syncNumberField', syncNumberField);
+
 
   let arrivalId;
   const arrivalDialog = $('invoiceArrivalDialog');
@@ -246,6 +289,7 @@ export function invoices(component, model, today, filterStates) {
     const s = model.suppliers.find((x) => x.id === Number($('invoiceForm').elements.supplier_id.value));
     $('invoiceForm').elements.settlement_method.value =
       workflowMethod ?? s?.default_settlement_method ?? 'transfer';
+    syncNumberField();
     workflowMethod = undefined;
   });
   const chosenPurchases = new Selection();
@@ -410,20 +454,15 @@ export function invoices(component, model, today, filterStates) {
     msg('仕入日 ' + d + ' を適用しました');
   });
   function render() {
+    syncNumberField();
     supplier.refresh();
-    const unlinkedSuppliers = new Set(
-      model.suppliers.filter((row) => row.has_unlinked_purchases).map((row) => row.id),
-    );
-    view.render({
-      invoiceTable: {
-        html: invoiceTable(
-          model.invoices.map((invoice) => ({
-            ...invoice,
-            has_unlinked_purchases: unlinkedSuppliers.has(invoice.supplier_id),
-          })),
-        ),
-      },
-    });
+    view.render({ invoiceTable: { html: invoiceTable(model.invoices) } });
+    for (const button of view.all('.recordPayment')) {
+      component.on(button, 'click', 'openPaymentForm', () => {
+        const invoice = model.invoices.find(i => i.id === Number(button.dataset.id));
+        if (invoice?.stage === 'payable') component.emit('recordPayment', invoice);
+      });
+    }
     for (const button of view.all('.linkInvoicePurchases')) {
       component.on(button, 'click', 'linkInvoicePurchases', () => openArrival(Number(button.dataset.id)));
     }
@@ -480,6 +519,7 @@ export function invoices(component, model, today, filterStates) {
     setMethod(method) {
       workflowMethod = method;
       form.elements.settlement_method.value = method;
+      syncNumberField();
     },
   };
 }

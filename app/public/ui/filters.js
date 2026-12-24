@@ -1,3 +1,4 @@
+import { stages } from './workflow.js';
 import { compareRows, markSort } from './sorting.js';
 
 export function filters(component, componentFor, model, today) {
@@ -17,6 +18,7 @@ export function filters(component, componentFor, model, today) {
     invoiceTable: [
       'invoice_date',
       [
+        ...Object.entries(stages),
         ['unlinked', '仕入未紐付け'],
         ['linked', '仕入紐付け済'],
         ['open', '未決済'],
@@ -108,6 +110,7 @@ export function filters(component, componentFor, model, today) {
         if (!x) continue;
         const linked = id === 'invoiceTable' ? x.purchase_count > 0 : !!x.invoice_id;
         const tests = {
+          ...(x.stage ? { [x.stage]: true } : {}),
           unlinked: !linked,
           linked,
           open: x.remaining_minor !== 0,
@@ -139,6 +142,13 @@ export function filters(component, componentFor, model, today) {
       );
       markSort($(id), st.sortKey, st.sort.value);
       for (const tr of trs) body.append(tr);
+      if (id === 'invoiceTable') {
+        for (const button of view.all('#stageButtons button')) {
+          const stage = button.dataset.stage;
+          button.setAttribute('aria-pressed', String(st.status.value === stage));
+          button.textContent = (stages[stage] || 'すべて') + ' ' + rows.filter(x => !stage || x.stage === stage).length;
+        }
+      }
       st.count.textContent = count + '件';
     }
   }

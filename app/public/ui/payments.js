@@ -43,6 +43,7 @@ export function payments(component, model, today, filterStates) {
       let d = await post('/api/payments', v);
       msg('決済 #' + d.id + ' を登録しました');
       allocationSelected.clear();
+      $('onlyAlloc').checked = false;
       e.target.reset();
       supplier.restoreSelection();
       e.target.elements.payment_date.value = today;
@@ -317,6 +318,29 @@ export function payments(component, model, today, filterStates) {
   return {
     render,
     filter: renderAllocationChoices,
+    prepare(i) {
+      const form = $('paymentForm');
+      const f = form.elements;
+      if (!Array.from(f.currency.options).some(option => option.value === i.currency)) {
+        msg('この通貨は個別決済に対応していません', true);
+        return false;
+      }
+      if ((allocationSelected.size || f.amount.value || f.note.value || f.supplier_id.value) &&
+          !view.confirm('入力中の決済を破棄し、この書類の決済に切り替えますか？')) return false;
+      form.reset();
+      f.supplier_id.value = i.supplier_id;
+      supplier.restoreSelection();
+      f.method.value = i.settlement_method;
+      f.payment_date.value = today;
+      f.currency.value = i.currency;
+      f.usage_class.value = i.usage_class;
+      f.amount.value = minorText(i.remaining_minor, i.currency);
+      allocationSelected.clear();
+      allocationSelected.set(i.id, f.amount.value);
+      $('onlyAlloc').checked = true;
+      renderAllocationChoices();
+      return true;
+    },
     setMethod(method) {
       $('paymentForm').elements.method.value = method;
       renderAllocationChoices();

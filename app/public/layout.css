@@ -514,3 +514,16 @@ body {
   border-radius: var(--radius-control);
   font-weight: 700;
 }
+
+#stageButtons { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px }
+#stageButtons [aria-pressed=true] { background:#155454; color:white; border-color:#155454 }
+.progressLabel { display:inline-block; min-width:5em; color:#425972 }
+.progressLabel.done { color:#13705a }
+.progressLabel.review { color:#a23e17 }
+#matchSummary { background:#edf5f5; padding:12px; line-height:1.7 }
+#invoiceTable td:last-child { min-width:14em }
+#invoiceTable td { padding:8px; overflow-wrap:anywhere }
+#invoiceTable td:nth-child(3) { min-width:7em }
+#invoiceTable td:nth-child(5), #invoiceTable td:nth-child(8) { white-space:nowrap }
+#invoiceTable button { margin:2px; padding:5px 8px }
+#invoiceTable .pill, #invoiceTable td:nth-child(6), #invoiceTable td:nth-child(7) { white-space:nowrap }

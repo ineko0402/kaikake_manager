@@ -26,7 +26,11 @@ export function transfers(component, model, today) {
     try {
       const rows = await api('/api/transfers?month=' + encodeURIComponent($('month').value));
       if (request !== planRequest) return;
-      transferRows = rows;
+      const invoices = new Map(model.invoices.map(i => [i.id, i]));
+      transferRows = rows.map(row => ({
+        ...row,
+        needsReview: row.remaining_minor > 0 && invoices.get(row.id)?.stage !== 'payable',
+      }));
       selected.clear();
       amounts.clear();
       remittanceDrafts.clear();
@@ -104,6 +108,8 @@ export function transfers(component, model, today) {
             '',
             `対象INVOICE ${items.length}件`,
             ...lines,
+            ...transferRows.filter(i => selected.has(i.id) && i.needsReview)
+              .map(i => '要確認（仕入・金額・用途） ' + i.invoice_number),
             '',
             '通貨別合計　' + totals,
             '',
