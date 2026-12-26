@@ -1,4 +1,4 @@
-// 買掛管理アプリ v0.5.12
+// 買掛管理アプリ v0.5.13
 'use strict';
 const http = require('node:http');
 const fs = require('node:fs');
@@ -135,7 +135,7 @@ async function start(){
  }
  server.listen(PORT,'127.0.0.1',()=>{
   const port=server.address().port;
-  console.log(`買掛管理 v0.5.12: http://127.0.0.1:${port}`);
+  console.log(`買掛管理 v0.5.13: http://127.0.0.1:${port}`);
   process.send?.({port});
  });
 }

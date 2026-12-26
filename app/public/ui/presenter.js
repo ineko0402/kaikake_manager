@@ -6,9 +6,7 @@ function invoiceActions(i) {
     : i.stage === 'match' ? '照合する' : i.purchase_count ? '仕入を追加' : '仕入を探す';
   const pay = i.stage === 'payable' || (partial && i.settlement_method === 'advance' && i.remaining_minor > 0)
     ? '<button class="action recordPayment" data-id="' + i.id + '">支払を記録</button>' : '';
-  const warning = partial && i.currency === 'JPY' && i.purchase_jpy !== (i.goods_minor ?? i.total_minor)
-    ? '<small class="subtext">仕入差額あり</small>' : '';
-  return warning + pay + '<button class="linkInvoicePurchases ' + (i.stage === 'match' ? 'action' : '') +
+  return pay + '<button class="linkInvoicePurchases ' + (i.stage === 'match' ? 'action' : '') +
     '" data-id="' + i.id + '">' + link + '</button>';
 }
 
@@ -71,7 +69,7 @@ export function invoiceTable(rows) {
     ['ID', '仕入先', '番号', '仕入', '請求日', '総額', '残高', '予定日', '進捗・操作'],
     rows.map(
       (i) =>
-        `<tr><td>${i.id}</td><td><span${i.has_unlinked_purchases ? ' class="supplier-code-unlinked" title="未紐付け仕入あり"' : ''}>${esc(i.supplier_code)}</span> ${esc(i.supplier_name)}</td><td>${esc(i.invoice_number)}<small class="subtext">${({transfer:'通常',advance:'前払',offset:'相殺'})[i.settlement_method]}</small></td><td>${i.usage_class !== 'purchase' ? (i.usage_class === 'undetermined' ? '用途未確定' : '対象外') : i.purchase_count ? `${i.purchase_count}件` : '<strong class="pill">未紐付け</strong>'}</td><td>${i.invoice_date}</td><td>${money(i.total_minor, i.currency)}${i.difference_reason ? '<small class="subtext">' + esc(i.difference_reason) + '</small>' : ''}</td><td>${i.remaining_minor ? money(i.remaining_minor, i.currency) : '決済済'}</td><td>${i.due_date || '未設定'}</td><td><strong class="progressLabel ${i.stage}">${stages[i.stage]}</strong>${i.stage === 'review' ? '<small class="subtext">' + reviewReason(i) + '</small>' : ''}${invoiceActions(i)}<button class="editInvoice" data-id="${i.id}">編集</button><button class="cancelInvoice" data-id="${i.id}">取消</button></td></tr>`,
+        `<tr><td>${i.id}</td><td><span${i.has_unlinked_purchases ? ' class="supplier-code-unlinked" title="未紐付け仕入あり"' : ''}>${esc(i.supplier_code)}</span> ${esc(i.supplier_name)}</td><td>${esc(i.invoice_number)}<small class="subtext">${({transfer:'通常',advance:'前払',offset:'相殺'})[i.settlement_method]}</small></td><td>${i.usage_class !== 'purchase' ? (i.usage_class === 'undetermined' ? '用途未確定' : '対象外') : i.purchase_count ? `${i.purchase_count}件` : '<strong class="pill">未紐付け</strong>'}</td><td>${i.invoice_date}</td><td>${money(i.total_minor, i.currency)}${i.difference_reason ? '<small class="subtext">' + esc(i.difference_reason) + '</small>' : ''}</td><td>${i.remaining_minor ? money(i.remaining_minor, i.currency) : '決済済'}</td><td>${i.due_date || '未設定'}</td><td><div class="row-tools"><div class="row-state"><strong class="progressLabel ${i.stage}">${stages[i.stage]}</strong>${i.stage === 'review' ? '<small class="subtext">' + reviewReason(i) + '</small>' : ''}${i.stage === 'partial' && reviewReason(i) === '仕入差額あり' ? '<small class="subtext">仕入差額あり</small>' : ''}</div>${invoiceActions(i)}<button class="editInvoice line-button" aria-label="編集" title="編集" data-id="${i.id}"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-edit"/></svg></button><button class="cancelInvoice line-button" aria-label="取消" title="取消" data-id="${i.id}"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-cancel"/></svg></button></div></td></tr>`,
     ),
     [
       'id',
