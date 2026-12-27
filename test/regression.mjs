@@ -179,6 +179,13 @@ try {
       );
     }
     await page.locator('#invoices.active #invoiceTable tbody tr').first().waitFor();
+    const desktopList = page.locator('#invoiceTable');
+    assert.equal(await page.locator('.sidebar button .line-icon').count(), 8);
+    assert(await desktopList.evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert(await desktopList.locator('tbody tr').nth(4).evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    for (const action of ['編集', '取消']) {
+      assert(await desktopList.getByRole('button', {name:action,exact:true}).first().isVisible());
+    }
     await page.locator('#stageButtons [data-stage=waiting]').click();
     await page.locator('#stageButtons [data-stage=""]').click();
     await page.locator('[data-page="dashboard"]').click();

@@ -70,11 +70,12 @@ body {
   position: sticky;
   top: 0;
   z-index: 3;
-  padding-block: var(--space-4) var(--space-3);
+  padding-block: var(--space-5) 0;
   background: var(--color-canvas);
   border-bottom: 1px solid var(--color-border);
 }
 
+.page-heading:not(:has(.tabs)) { padding-bottom: 10px }
 .page-heading .tabs {
   margin-block: var(--space-2) 0;
 }
@@ -516,16 +517,42 @@ body {
 }
 
 #stageButtons { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px }
-#stageButtons [aria-pressed=true] { background:#155454; color:white; border-color:#155454 }
-.progressLabel { display:inline-block; min-width:5em; color:#425972 }
-.progressLabel.done { color:#13705a }
-.progressLabel.review { color:#a23e17 }
-#matchSummary { background:#edf5f5; padding:12px; line-height:1.7 }
-#invoiceTable td:last-child { min-width:14em }
-#invoiceTable td { padding:8px; overflow-wrap:anywhere }
+#stageButtons [aria-pressed=true] { background:#222; color:white; border-color:#222 }
+.progressLabel { display:inline-block; min-width:5em; color:#454545 }
+.progressLabel.done { color:#545454 }
+.progressLabel.review { color:#853918 }
+#matchSummary { background:#f6f6f6; padding:12px; line-height:1.7 }
+#invoiceTable td:last-child { width: 312px; min-width: 312px }
+#invoiceTable td { overflow-wrap:anywhere }
 #invoiceTable td:nth-child(3) { min-width:7em }
 #invoiceTable td:nth-child(5), #invoiceTable td:nth-child(8) { white-space:nowrap }
-#invoiceTable button { margin:2px; padding:5px 8px }
+#invoiceTable td button { min-height: 29px; padding: 3px 7px; font-size: 12px; white-space: nowrap }
+#invoiceTable .row-tools { display: flex; align-items: center; gap: 4px }
+#invoiceTable .row-state { min-width: 5em }
+#invoiceTable .editInvoice { margin-left: auto }
+
+#invoiceTable .subtext { font-size: 12px }
+#invoiceTable .row-state .subtext { white-space: nowrap; font-size: 11px }
+#invoiceTable td .line-button {
+  display: inline-grid; place-items: center;
+  width: 28px; padding: 0; border-color: transparent; background: transparent; color: #606060;
+}
+#invoiceTable .line-button .line-icon { width: 16px; height: 16px }
+#invoiceTable .line-button:hover { color: #111; background: var(--color-selected) }
+#invoiceTable .cancelInvoice:hover { color: var(--color-error) }
+#invoiceTable :is(td,th):is(:nth-child(6),:nth-child(7)) { text-align: right }
+#invoiceTable td:nth-child(2) > span { display: block; width: fit-content; font-size: 12px; color: #606060 }
+#invoiceTable td:nth-child(2) { min-width: 7.5em }
+#invoiceTable td:nth-child(1) { color: var(--color-muted) }
+#invoiceTable td { line-height: 1.45 }
+#invoiceTable th, #invoiceTable td { padding: 7px 6px }
+#stageButtons button { min-height: 30px; padding: 4px 10px; font-size: 12px; font-variant-numeric: tabular-nums }
+#stageButtons button:not([aria-pressed=true]) { border-color: transparent; background: var(--color-subtle) }
+#stageButtons button:not([aria-pressed=true]):hover { background: var(--color-selected) }
+@media (max-width: 800px) {
+  #stageButtons { flex-wrap: nowrap; overflow-x: auto }
+  #stageButtons button { flex: none }
+}
 #invoiceTable .pill, #invoiceTable td:nth-child(6), #invoiceTable td:nth-child(7) { white-space:nowrap }
 
 #voucherDialog:not(:has(#voucherDetail:checked)) #voucherSheet {
@@ -537,13 +564,13 @@ body {
   padding:.65em .45em;
   vertical-align:top;
 }
-#voucherDialog:not(:has(#voucherDetail:checked)) .voucher-rate { font-size:.88em; color:#495768 }
+#voucherDialog:not(:has(#voucherDetail:checked)) .voucher-rate { font-size:.88em; color:#595959 }
 #voucherSheet .voucher-amount { white-space:nowrap; font-weight:600 }
 #voucherSheet .voucher-alert { color:#8a3909; font-weight:700 }
 #voucherDialog:not(:has(#voucherDetail:checked)) th:nth-child(5),
 #voucherDialog:not(:has(#voucherDetail:checked)) th:nth-child(6):has(button) { text-align:right }
 @media screen {
-  #voucherSheet tbody tr:hover { background:#eef7fa }
+  #voucherSheet tbody tr:hover { background:#f5f5f5 }
 }
 
 /* Reserve space outside the form for the active save action. */
@@ -562,20 +589,20 @@ body {
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: #0864aa;
+    background: #202020;
     color: white;
-    box-shadow: 0 6px 16px #102f5352, 0 2px 5px #102f5333;
+    box-shadow: 0 6px 16px #0003, 0 2px 5px #0002;
   }
   :is(#supplier, #purchases) .floating-action svg { width: 26px; height: 26px; }
   :is(#supplier, #purchases) .floating-action:enabled:hover {
-    background: #034c87;
-    box-shadow: 0 8px 21px #102f5366, 0 3px 6px #102f5333;
+    background: #363636;
+    box-shadow: 0 8px 21px #0004, 0 3px 6px #0002;
   }
   :is(#supplier, #purchases) .floating-action:enabled:active {
-    box-shadow: 0 2px 5px #102f5352;
+    box-shadow: 0 2px 5px #0003;
   }
   :is(#supplier, #purchases) .floating-action:focus-visible {
-    outline: 3px solid #0c4876;
+    outline: 3px solid #383838;
     outline-offset: 4px;
   }
 }
@@ -596,7 +623,7 @@ body {
 #distributionLines input { display:block; width:100%; margin-top:5px }
 #distributionStatus, #postingError { color:var(--color-error) }
 #voucherSheet :is(.voucher-mark,.distribute) { display:block; min-height:26px; padding:3px 6px; font-size:12px; margin-top:4px }
-#voucherSheet .posted { color:#126545; background:#e6f6ed }
+#voucherSheet .posted { color:#363636; background:#ededed }
 #voucherSheet .changed { color:#92330d; background:#fff2dd }
 #transferExclusions:empty { display:none }
 #transferExclusions { color:#903c10 }
